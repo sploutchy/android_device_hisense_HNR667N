@@ -2,7 +2,7 @@
 
 LineageOS 23.2 device tree for the Hisense A10 (HNR667N, QCM6690 "volcano"/Milos).
 
-## Stage 1 (now): GSI-based product, tested with DSU
+## How it is built: GSI-based product on the stock vendor
 
 `lineage_HNR667N` inherits `lineage_gsi_arm64` and adds what the stock vendor/kernel (build 105) expect from
 the stock (QSSI) system. It builds a system image that is installed with DSU (Dynamic System Updates) on top
@@ -57,8 +57,3 @@ m -j8 systemimage                  # then zip -0 system.img for DSU
 ```
 
 Quick iteration: `m EinkPanel` + `adb install -r` updates the panel app without a new image.
-
-## Next
-
-Colour screen fine-tuning (mirroring vs. switching UX, touch), release build (own keys, non-debug, OTA),
-then stage 2: full device tree with vendor prebuilts and boot images.
