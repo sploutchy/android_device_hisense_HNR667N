@@ -31,7 +31,7 @@
     <!-- E-ink: keep the display off until the keyguard / windows are drawn, so the panel goes
          from the lock image straight to a finished frame (no stale keyguard frame). The face
          screen-on hold in SystemUI needs up to 2 s; keep the keyguard-drawn timeout above it.
-         Needs patches/frameworks_base/0002-*. -->
+         Needs patches/frameworks_base/0001-*. -->
     <bool name="config_holdDisplayOffUntilDrawn">true</bool>
     <integer name="config_keyguardDrawnTimeout">2500</integer>
 

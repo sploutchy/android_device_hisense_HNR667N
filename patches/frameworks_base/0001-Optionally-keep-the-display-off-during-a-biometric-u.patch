@@ -1,32 +1,29 @@
-From e7d742334641e6bce22cc98b16b56c8c0826b7bb Mon Sep 17 00:00:00 2001
+From f18c9f5a8da254b4946db9c4af8f5b437755fc51 Mon Sep 17 00:00:00 2001
 From: sploutchy <1473439+sploutchy@users.noreply.github.com>
-Date: Sun, 6 Dec 2026 00:51:39 +0100
-Subject: [PATCH] Optionally keep the display off until drawn; hold screen-on
- for face auth
+Date: Sun, 6 Dec 2026 13:37:54 +0100
+Subject: [PATCH] Optionally keep the display off during a biometric unlock
+ (e-ink)
 
-E-ink panels show whatever is composed as soon as the display is on; there is
-no backlight to keep dark until the window manager has drawn. Waking up then
-draws a stale frame (the keyguard from before sleep), and face unlock shows the
-keyguard while the camera searches.
+Panels that show every composed frame immediately (e-ink, no backlight to
+hold back) briefly showed the keyguard when unlocking from screen off.
 
 - config_holdDisplayOffUntilDrawn (framework, default false): the display
-  power state stays OFF while screen-on is blocked by the window manager
-  (keyguard / windows not drawn yet), so the panel keeps its last image.
+  power state stays OFF while the window manager still blocks screen on.
 - config_holdScreenOnForFaceAuth (SystemUI, default false): ScreenOnCoordinator
-  registers a pending task while face authentication runs after a wake-up. A
-  recognised face dismisses the keyguard first and the display comes on with
-  the unlocked screen; failure, error, no face auth within 400 ms or 2 s
-  release it and the keyguard shows.
+  holds "keyguard drawn" after a wake-up during a fingerprint wake-and-unlock
+  (until the keyguard is gone) or while face authentication runs; face auth
+  may run with the display held off.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Change-Id: I689f698997efe4cfa91b8cb7d01a46a9333c2251
+Change-Id: I54b991e10fc8c964d94e5268cea7c5707c4d5ad4
 ---
- core/res/res/values/config.xml                |  6 ++
- core/res/res/values/symbols.xml               |  1 +
- packages/SystemUI/res/values/config.xml       |  9 ++
- .../keyguard/mediator/ScreenOnCoordinator.kt  | 98 ++++++++++++++++++-
- .../display/DisplayPowerController.java       | 12 ++-
- 5 files changed, 124 insertions(+), 2 deletions(-)
+ core/res/res/values/config.xml                |   6 +
+ core/res/res/values/symbols.xml               |   1 +
+ packages/SystemUI/res/values/config.xml       |  11 ++
+ .../keyguard/mediator/ScreenOnCoordinator.kt  | 131 +++++++++++++++++-
+ .../DeviceEntryFaceAuthRepository.kt          |   7 +-
+ .../display/DisplayPowerController.java       |  12 +-
+ 6 files changed, 164 insertions(+), 4 deletions(-)
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
 index fbe4c3280..b468ca1f6 100644
@@ -58,28 +55,30 @@ index c3ef35717..24834d1bb 100644
    <!-- Allow windowIsFloating to fill screen. -->
    <java-symbol type="bool" name="config_allowFloatingWindowsFillScreen" />
 diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
-index 7b0e61673..812abcbf5 100644
+index e0bc1ec0e..c2c1f851c 100644
 --- a/packages/SystemUI/res/values/config.xml
 +++ b/packages/SystemUI/res/values/config.xml
-@@ -1191,4 +1191,13 @@
-          display is on, without a backlight to hold back (e-ink). -->
-     <bool name="config_wakeAfterKeyguardGone">false</bool>
+@@ -1186,4 +1186,15 @@
  
+     <!-- Indicates whether the tapping to open qs panel is supported -->
+     <bool name="config_statusBarTapToExpandShade">false</bool>
 +    <!-- Hold "keyguard drawn" (and so the screen on, with config_holdDisplayOffUntilDrawn)
-+         while face authentication runs after a wake-up: e-ink keeps the lock image, and a
-+         recognised face goes straight to the unlocked screen. Released when face auth fails,
-+         errors, does not start within config_holdScreenOnFaceStartMs, or after
-+         config_holdScreenOnFaceMaxMs (keep below config_keyguardDrawnTimeout). -->
++         after a wake-up while a biometric unlock is under way, for panels that show what is
++         composed as soon as the display is on (e-ink): the panel keeps its lock image and goes
++         straight to the unlocked screen. Fingerprint wake-and-unlock: until the keyguard is
++         gone. Face: while face authentication runs; released when it fails, errors, does not
++         start within config_holdScreenOnFaceStartMs, or after config_holdScreenOnFaceMaxMs
++         (keep below config_keyguardDrawnTimeout). -->
 +    <bool name="config_holdScreenOnForFaceAuth">false</bool>
 +    <integer name="config_holdScreenOnFaceStartMs">400</integer>
 +    <integer name="config_holdScreenOnFaceMaxMs">2000</integer>
 +
  </resources>
 diff --git a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
-index ad49fc94a..b06d09eaa 100644
+index ad49fc94a..8e9342cb9 100644
 --- a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
 +++ b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
-@@ -17,6 +17,14 @@
+@@ -17,6 +17,15 @@
  package com.android.keyguard.mediator
  
  import android.annotation.BinderThread
@@ -89,12 +88,22 @@ index ad49fc94a..b06d09eaa 100644
 +import com.android.keyguard.KeyguardUpdateMonitor
 +import com.android.keyguard.KeyguardUpdateMonitorCallback
 +import com.android.systemui.res.R
++import com.android.systemui.statusbar.phone.BiometricUnlockController
 +import com.android.systemui.statusbar.policy.KeyguardStateController
 +import dagger.Lazy
  import android.os.Handler
  import android.os.Trace
  import com.android.systemui.Flags
-@@ -42,7 +50,10 @@ class ScreenOnCoordinator
+@@ -29,6 +38,8 @@ import com.android.systemui.util.concurrency.PendingTasksContainer
+ import com.android.systemui.util.kotlin.getOrNull
+ import java.util.Optional
+ import javax.inject.Inject
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
+ 
+ /**
+  * Coordinates screen on/turning on animations for the KeyguardViewMediator. Specifically for screen
+@@ -42,7 +53,11 @@ class ScreenOnCoordinator
  constructor(
      unfoldComponent: Optional<SysUIUnfoldComponent>,
      @Main private val mainHandler: Handler,
@@ -103,40 +112,49 @@ index ad49fc94a..b06d09eaa 100644
 +    @Main private val resources: Resources,
 +    private val keyguardUpdateMonitor: Lazy<KeyguardUpdateMonitor>,
 +    private val keyguardStateController: Lazy<KeyguardStateController>,
++    private val biometricUnlockController: Lazy<BiometricUnlockController>,
  ) {
  
      private val foldAodAnimationController =
-@@ -66,6 +77,10 @@ constructor(
+@@ -66,6 +81,10 @@ constructor(
              it.onScreenTurningOn(pendingTasks.registerTask(it::class.java.simpleName))
          }
  
 +        if (resources.getBoolean(R.bool.config_holdScreenOnForFaceAuth)) {
-+            maybeHoldForFaceAuth()
++            maybeHoldForBiometricUnlock()
 +        }
 +
          if (EnsureWallpaperDrawnOnDisplaySwitch.isEnabled) {
              pendingDisplayChangeController.onScreenTurningOn(reason,
                  pendingTasks.registerTask("pending-display-change-controller"));
-@@ -91,8 +106,89 @@ constructor(
+@@ -91,8 +110,118 @@ constructor(
          foldAodAnimationController?.onScreenTurnedOn()
      }
  
 +    /**
 +     * E-ink: with config_holdScreenOnForFaceAuth (and config_holdDisplayOffUntilDrawn in the
-+     * framework) the display stays off - the panel keeps the lock image - while face
-+     * authentication runs after a wake-up. Recognised: the keyguard goes away and the display
-+     * comes on with the unlocked screen. Not recognised, error or timeout: the keyguard shows.
++     * framework) the display stays off - the panel keeps the lock image - while a biometric
++     * unlock is under way after a wake-up, so the panel goes from the lock image straight to the
++     * unlocked screen instead of showing the keyguard first.
++     * - Fingerprint wake-and-unlock: held until the keyguard is gone.
++     * - Face: held while face authentication runs (DeviceEntryFaceAuthRepository lets it run
++     *   with the display off while [faceHoldActive]). Recognised: released when the keyguard
++     *   goes, or shortly after if the keyguard stays (no bypass). Not recognised, error, not
++     *   started or timeout: released, the keyguard shows.
 +     */
-+    private fun maybeHoldForFaceAuth() {
++    private fun maybeHoldForBiometricUnlock() {
 +        val kgState = keyguardStateController.get()
 +        val kum = keyguardUpdateMonitor.get()
-+        if (!kgState.isShowing || kgState.isUnlocked || !kum.isFaceEnabledAndEnrolled ||
-+            kum.isFaceLockedOut) {
-+            return
-+        }
-+        val task = pendingTasks.registerTask("face-auth")
++        if (!kgState.isShowing) return
++        val fingerprint = biometricUnlockController.get().isWakeAndUnlock()
++        val face = !fingerprint && !kgState.isUnlocked && kum.isFaceEnabledAndEnrolled &&
++            !kum.isFaceLockedOut
++        if (!fingerprint && !face) return
++        val task = pendingTasks.registerTask(if (fingerprint) "biometric-unlock" else "face-auth")
 +        val startTimeout = resources.getInteger(R.integer.config_holdScreenOnFaceStartMs).toLong()
-+        val maxTimeout = resources.getInteger(R.integer.config_holdScreenOnFaceMaxMs).toLong()
++        val maxTimeout = if (fingerprint) FINGERPRINT_MAX_MS
++            else resources.getInteger(R.integer.config_holdScreenOnFaceMaxMs).toLong()
++        if (face) faceHold.value = true
 +        mainHandler.post {
 +            var done = false
 +            var started = false
@@ -144,24 +162,29 @@ index ad49fc94a..b06d09eaa 100644
 +            lateinit var stateCallback: KeyguardStateController.Callback
 +            lateinit var timeout: Runnable
 +            lateinit var notStarted: Runnable
++            lateinit var recognised: Runnable
 +            fun finish(why: String) {
 +                if (done) return
 +                done = true
++                faceHold.value = false
 +                kum.removeCallback(kumCallback)
 +                kgState.removeCallback(stateCallback)
 +                mainHandler.removeCallbacks(timeout)
 +                mainHandler.removeCallbacks(notStarted)
-+                Log.i(TAG, "face screen-on hold released: $why")
++                mainHandler.removeCallbacks(recognised)
++                Log.i(TAG, (if (fingerprint) "fingerprint" else "face") +
++                    " screen-on hold released: $why")
 +                task.run()
 +            }
 +            timeout = Runnable { finish("timeout") }
 +            notStarted = Runnable { if (!started) finish("face auth not started") }
++            recognised = Runnable { finish("face recognised, keyguard stays") }
 +            kumCallback = object : KeyguardUpdateMonitorCallback() {
 +                override fun onBiometricRunningStateChanged(
 +                    running: Boolean,
 +                    biometricSourceType: BiometricSourceType?
 +                ) {
-+                    if (biometricSourceType != BiometricSourceType.FACE) return
++                    if (!face || biometricSourceType != BiometricSourceType.FACE) return
 +                    if (running) {
 +                        started = true
 +                    } else if (started && !kum.getIsFaceAuthenticated()) {
@@ -169,8 +192,20 @@ index ad49fc94a..b06d09eaa 100644
 +                    }
 +                }
 +
++                override fun onBiometricAuthenticated(
++                    userId: Int,
++                    biometricSourceType: BiometricSourceType?,
++                    isStrongBiometric: Boolean
++                ) {
++                    if (face && biometricSourceType == BiometricSourceType.FACE) {
++                        mainHandler.postDelayed(recognised, RECOGNISED_GRACE_MS)
++                    }
++                }
++
 +                override fun onBiometricAuthFailed(biometricSourceType: BiometricSourceType?) {
-+                    if (biometricSourceType == BiometricSourceType.FACE) finish("not recognised")
++                    if (face && biometricSourceType == BiometricSourceType.FACE) {
++                        finish("not recognised")
++                    }
 +                }
 +
 +                override fun onBiometricError(
@@ -178,22 +213,20 @@ index ad49fc94a..b06d09eaa 100644
 +                    errString: String?,
 +                    biometricSourceType: BiometricSourceType?
 +                ) {
-+                    if (biometricSourceType == BiometricSourceType.FACE) finish("error $msgId")
++                    if (face && biometricSourceType == BiometricSourceType.FACE) {
++                        finish("error $msgId")
++                    }
 +                }
 +            }
 +            stateCallback = object : KeyguardStateController.Callback {
 +                override fun onKeyguardShowingChanged() {
 +                    if (!kgState.isShowing) finish("keyguard gone")
 +                }
-+
-+                override fun onUnlockedChanged() {
-+                    if (kgState.isUnlocked && !kgState.isShowing) finish("unlocked")
-+                }
 +            }
 +            kum.registerCallback(kumCallback)
 +            kgState.addCallback(stateCallback)
 +            mainHandler.postDelayed(timeout, maxTimeout)
-+            mainHandler.postDelayed(notStarted, startTimeout)
++            if (face) mainHandler.postDelayed(notStarted, startTimeout)
 +            if (!kgState.isShowing) finish("keyguard gone")
 +        }
 +    }
@@ -203,10 +236,41 @@ index ad49fc94a..b06d09eaa 100644
          pendingTasks.reset()
      }
 +
-+    private companion object {
-+        const val TAG = "ScreenOnCoordinator"
++    companion object {
++        private const val TAG = "ScreenOnCoordinator"
++        private const val FINGERPRINT_MAX_MS = 1500L
++        private const val RECOGNISED_GRACE_MS = 500L
++        private val faceHold = MutableStateFlow(false)
++
++        /** True while the display is held off for face authentication (e-ink, see above). */
++        @JvmStatic val faceHoldActive: StateFlow<Boolean> = faceHold
 +    }
  }
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt b/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
+index 212bb8ec8..964887143 100644
+--- a/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
+@@ -16,6 +16,7 @@
+ 
+ package com.android.systemui.deviceentry.data.repository
+ 
++import com.android.keyguard.mediator.ScreenOnCoordinator
+ import android.app.StatusBarManager
+ import android.content.Context
+ import android.hardware.face.FaceManager
+@@ -399,8 +400,10 @@ constructor(
+                     keyguardTransitionInteractor.isFinishedInStateWhere(
+                         KeyguardState::deviceIsAwakeInState
+                     ),
+-                ) { defaultDisplayOff, finishedInAwakeState ->
+-                    !(defaultDisplayOff && finishedInAwakeState)
++                    // e-ink: the display is held off on purpose while face auth runs
++                    ScreenOnCoordinator.faceHoldActive,
++                ) { defaultDisplayOff, finishedInAwakeState, faceHold ->
++                    faceHold || !(defaultDisplayOff && finishedInAwakeState)
+                 },
+                 // this can happen if an app is requesting for screen off, the display can
+                 // turn off without wakefulness.isStartingToSleepOrAsleep calls
 diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
 index e1f13b9f7..b95feeaed 100644
 --- a/services/core/java/com/android/server/display/DisplayPowerController.java

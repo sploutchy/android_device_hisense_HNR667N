@@ -484,6 +484,14 @@ public final class EinkService extends SystemService {
         getContext().registerReceiver(new android.content.BroadcastReceiver() {
             @Override
             public void onReceive(Context context, android.content.Intent intent) {
+                // Locking switches back to the e-ink, as stock does: the colour screen turns
+                // off and the e-ink shows the lock image.
+                if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())
+                        && mColourActive) {
+                    Slog.i(TAG, "screen off: colour screen off, back to e-ink");
+                    Settings.System.putIntForUser(getContext().getContentResolver(),
+                            KEY_BACK_SCREEN, 0, UserHandle.USER_SYSTEM);
+                }
                 updateFrontLight();
                 applyMode();
             }
