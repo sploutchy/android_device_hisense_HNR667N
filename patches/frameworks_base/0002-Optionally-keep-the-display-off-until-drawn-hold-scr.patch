@@ -1,0 +1,251 @@
+From e7d742334641e6bce22cc98b16b56c8c0826b7bb Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 00:51:39 +0100
+Subject: [PATCH] Optionally keep the display off until drawn; hold screen-on
+ for face auth
+
+E-ink panels show whatever is composed as soon as the display is on; there is
+no backlight to keep dark until the window manager has drawn. Waking up then
+draws a stale frame (the keyguard from before sleep), and face unlock shows the
+keyguard while the camera searches.
+
+- config_holdDisplayOffUntilDrawn (framework, default false): the display
+  power state stays OFF while screen-on is blocked by the window manager
+  (keyguard / windows not drawn yet), so the panel keeps its last image.
+- config_holdScreenOnForFaceAuth (SystemUI, default false): ScreenOnCoordinator
+  registers a pending task while face authentication runs after a wake-up. A
+  recognised face dismisses the keyguard first and the display comes on with
+  the unlocked screen; failure, error, no face auth within 400 ms or 2 s
+  release it and the keyguard shows.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I689f698997efe4cfa91b8cb7d01a46a9333c2251
+---
+ core/res/res/values/config.xml                |  6 ++
+ core/res/res/values/symbols.xml               |  1 +
+ packages/SystemUI/res/values/config.xml       |  9 ++
+ .../keyguard/mediator/ScreenOnCoordinator.kt  | 98 ++++++++++++++++++-
+ .../display/DisplayPowerController.java       | 12 ++-
+ 5 files changed, 124 insertions(+), 2 deletions(-)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index fbe4c3280..b468ca1f6 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -763,6 +763,12 @@
+     <!-- Timeout for receiving the keyguard drawn event from System UI.  -->
+     <integer name="config_keyguardDrawnTimeout">1000</integer>
+ 
++    <!-- Keep the display power state OFF while turning on is blocked by the window manager
++         (keyguard / windows not drawn yet). For panels that show what is composed as soon as
++         the display is on, without a backlight to hold back (e-ink): the panel then keeps its
++         last image until the first finished frame instead of showing a stale one. -->
++    <bool name="config_holdDisplayOffUntilDrawn">false</bool>
++
+     <!-- Indicates that the device supports having more than one internal display on at the same
+          time. Only applicable to devices with more than one internal display. If this option is
+          set to false, DisplayManager will make additional effort to ensure no more than 1 internal
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index c3ef35717..24834d1bb 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -6014,6 +6014,7 @@
+ 
+   <!-- Whether we order unlocking and waking -->
+   <java-symbol type="bool" name="config_orderUnlockAndWake" />
++  <java-symbol type="bool" name="config_holdDisplayOffUntilDrawn" />
+ 
+   <!-- Allow windowIsFloating to fill screen. -->
+   <java-symbol type="bool" name="config_allowFloatingWindowsFillScreen" />
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index 7b0e61673..812abcbf5 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1191,4 +1191,13 @@
+          display is on, without a backlight to hold back (e-ink). -->
+     <bool name="config_wakeAfterKeyguardGone">false</bool>
+ 
++    <!-- Hold "keyguard drawn" (and so the screen on, with config_holdDisplayOffUntilDrawn)
++         while face authentication runs after a wake-up: e-ink keeps the lock image, and a
++         recognised face goes straight to the unlocked screen. Released when face auth fails,
++         errors, does not start within config_holdScreenOnFaceStartMs, or after
++         config_holdScreenOnFaceMaxMs (keep below config_keyguardDrawnTimeout). -->
++    <bool name="config_holdScreenOnForFaceAuth">false</bool>
++    <integer name="config_holdScreenOnFaceStartMs">400</integer>
++    <integer name="config_holdScreenOnFaceMaxMs">2000</integer>
++
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
+index ad49fc94a..b06d09eaa 100644
+--- a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
++++ b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
+@@ -17,6 +17,14 @@
+ package com.android.keyguard.mediator
+ 
+ import android.annotation.BinderThread
++import android.content.res.Resources
++import android.hardware.biometrics.BiometricSourceType
++import android.util.Log
++import com.android.keyguard.KeyguardUpdateMonitor
++import com.android.keyguard.KeyguardUpdateMonitorCallback
++import com.android.systemui.res.R
++import com.android.systemui.statusbar.policy.KeyguardStateController
++import dagger.Lazy
+ import android.os.Handler
+ import android.os.Trace
+ import com.android.systemui.Flags
+@@ -42,7 +50,10 @@ class ScreenOnCoordinator
+ constructor(
+     unfoldComponent: Optional<SysUIUnfoldComponent>,
+     @Main private val mainHandler: Handler,
+-    private val pendingDisplayChangeController: PendingDisplayChangeController
++    private val pendingDisplayChangeController: PendingDisplayChangeController,
++    @Main private val resources: Resources,
++    private val keyguardUpdateMonitor: Lazy<KeyguardUpdateMonitor>,
++    private val keyguardStateController: Lazy<KeyguardStateController>,
+ ) {
+ 
+     private val foldAodAnimationController =
+@@ -66,6 +77,10 @@ constructor(
+             it.onScreenTurningOn(pendingTasks.registerTask(it::class.java.simpleName))
+         }
+ 
++        if (resources.getBoolean(R.bool.config_holdScreenOnForFaceAuth)) {
++            maybeHoldForFaceAuth()
++        }
++
+         if (EnsureWallpaperDrawnOnDisplaySwitch.isEnabled) {
+             pendingDisplayChangeController.onScreenTurningOn(reason,
+                 pendingTasks.registerTask("pending-display-change-controller"));
+@@ -91,8 +106,89 @@ constructor(
+         foldAodAnimationController?.onScreenTurnedOn()
+     }
+ 
++    /**
++     * E-ink: with config_holdScreenOnForFaceAuth (and config_holdDisplayOffUntilDrawn in the
++     * framework) the display stays off - the panel keeps the lock image - while face
++     * authentication runs after a wake-up. Recognised: the keyguard goes away and the display
++     * comes on with the unlocked screen. Not recognised, error or timeout: the keyguard shows.
++     */
++    private fun maybeHoldForFaceAuth() {
++        val kgState = keyguardStateController.get()
++        val kum = keyguardUpdateMonitor.get()
++        if (!kgState.isShowing || kgState.isUnlocked || !kum.isFaceEnabledAndEnrolled ||
++            kum.isFaceLockedOut) {
++            return
++        }
++        val task = pendingTasks.registerTask("face-auth")
++        val startTimeout = resources.getInteger(R.integer.config_holdScreenOnFaceStartMs).toLong()
++        val maxTimeout = resources.getInteger(R.integer.config_holdScreenOnFaceMaxMs).toLong()
++        mainHandler.post {
++            var done = false
++            var started = false
++            lateinit var kumCallback: KeyguardUpdateMonitorCallback
++            lateinit var stateCallback: KeyguardStateController.Callback
++            lateinit var timeout: Runnable
++            lateinit var notStarted: Runnable
++            fun finish(why: String) {
++                if (done) return
++                done = true
++                kum.removeCallback(kumCallback)
++                kgState.removeCallback(stateCallback)
++                mainHandler.removeCallbacks(timeout)
++                mainHandler.removeCallbacks(notStarted)
++                Log.i(TAG, "face screen-on hold released: $why")
++                task.run()
++            }
++            timeout = Runnable { finish("timeout") }
++            notStarted = Runnable { if (!started) finish("face auth not started") }
++            kumCallback = object : KeyguardUpdateMonitorCallback() {
++                override fun onBiometricRunningStateChanged(
++                    running: Boolean,
++                    biometricSourceType: BiometricSourceType?
++                ) {
++                    if (biometricSourceType != BiometricSourceType.FACE) return
++                    if (running) {
++                        started = true
++                    } else if (started && !kum.getIsFaceAuthenticated()) {
++                        finish("face auth stopped")
++                    }
++                }
++
++                override fun onBiometricAuthFailed(biometricSourceType: BiometricSourceType?) {
++                    if (biometricSourceType == BiometricSourceType.FACE) finish("not recognised")
++                }
++
++                override fun onBiometricError(
++                    msgId: Int,
++                    errString: String?,
++                    biometricSourceType: BiometricSourceType?
++                ) {
++                    if (biometricSourceType == BiometricSourceType.FACE) finish("error $msgId")
++                }
++            }
++            stateCallback = object : KeyguardStateController.Callback {
++                override fun onKeyguardShowingChanged() {
++                    if (!kgState.isShowing) finish("keyguard gone")
++                }
++
++                override fun onUnlockedChanged() {
++                    if (kgState.isUnlocked && !kgState.isShowing) finish("unlocked")
++                }
++            }
++            kum.registerCallback(kumCallback)
++            kgState.addCallback(stateCallback)
++            mainHandler.postDelayed(timeout, maxTimeout)
++            mainHandler.postDelayed(notStarted, startTimeout)
++            if (!kgState.isShowing) finish("keyguard gone")
++        }
++    }
++
+     @BinderThread
+     fun onScreenTurnedOff() {
+         pendingTasks.reset()
+     }
++
++    private companion object {
++        const val TAG = "ScreenOnCoordinator"
++    }
+ }
+diff --git a/services/core/java/com/android/server/display/DisplayPowerController.java b/services/core/java/com/android/server/display/DisplayPowerController.java
+index e1f13b9f7..b95feeaed 100644
+--- a/services/core/java/com/android/server/display/DisplayPowerController.java
++++ b/services/core/java/com/android/server/display/DisplayPowerController.java
+@@ -382,6 +382,10 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+     // The currently active screen on unblocker.  This field is non-null whenever
+     // we are waiting for a callback to release it and unblock the screen.
+     private ScreenOnUnblocker mPendingScreenOnUnblocker;
++
++    // config_holdDisplayOffUntilDrawn: do not power the display on while the window manager
++    // still blocks screen on (e-ink panels show every composed frame immediately).
++    private final boolean mHoldDisplayOffUntilDrawn;
+     private ScreenOffUnblocker mPendingScreenOffUnblocker;
+     private Runnable mPendingScreenOnUnblockerByDisplayOffload;
+ 
+@@ -542,6 +546,8 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+             Runnable onBrightnessChangeRunnable, HighBrightnessModeMetadata hbmMetadata,
+             boolean bootCompleted, DisplayManagerFlags flags, PluginManager pluginManager) {
+         final Resources resources = context.getResources();
++        mHoldDisplayOffUntilDrawn = resources.getBoolean(
++                com.android.internal.R.bool.config_holdDisplayOffUntilDrawn);
+ 
+         mFlags = flags;
+         mInjector = injector != null ? injector : new Injector();
+@@ -2244,9 +2250,13 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
+                 }
+             }
+ 
++            final boolean holdOff = mHoldDisplayOffUntilDrawn && isOn
++                    && (mReportedScreenStateToPolicy == REPORTED_TO_POLICY_SCREEN_OFF
++                        || mPendingScreenOnUnblocker != null);
+             if (!reportOnly && changed && readyToUpdateDisplayState()
+                     && mPendingScreenOffUnblocker == null
+-                    && mPendingScreenOnUnblockerByDisplayOffload == null) {
++                    && mPendingScreenOnUnblockerByDisplayOffload == null
++                    && !holdOff) {
+                 Trace.traceCounter(Trace.TRACE_TAG_POWER, "ScreenState", state);
+ 
+                 String propertyKey = "debug.tracing.screen_state";
+-- 
+2.53.0
+

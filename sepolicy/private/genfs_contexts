@@ -1,0 +1,13 @@
+# Hisense sysfs/proc labels (stock system_ext policy)
+genfscon sysfs /debug_control/ u:object_r:sysfs_debug_control:s0
+genfscon sysfs /class/flashlight_core u:object_r:sysfs_brightness_flashlight:s0
+genfscon sysfs /devices/virtual/flashlight_core u:object_r:sysfs_brightness_flashlight:s0
+genfscon sysfs /ctp/ctp_func u:object_r:sysfs_ctp_func:s0
+genfscon sysfs /ctp/ctp_test u:object_r:sysfs_ctp_func:s0
+genfscon sysfs /ctp1/ctp_func u:object_r:sysfs_ctp_func:s0
+genfscon sysfs /ctp1/ctp_test u:object_r:sysfs_ctp_func:s0
+genfscon proc /debug_control/ u:object_r:proc_debug_control:s0
+genfscon proc /tzdbg/log u:object_r:proc_debug_control:s0
+genfscon proc /tzdbg/qsee_log u:object_r:proc_debug_control:s0
+genfscon proc /ufs_info u:object_r:proc_debug_control:s0
+genfscon proc /kexmlog u:object_r:proc_kexmlog:s0

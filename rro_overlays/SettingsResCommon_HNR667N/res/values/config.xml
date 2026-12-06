@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the stock overlay by tools/overlay-to-source.py; values unchanged. -->
+<resources>
+    <integer name="config_network_scan_helper_max_search_time_sec">254</integer>
+    <string name="backup_calling_setting_summary" translatable="false">Extended voice coverage over cellular internet.\nDisclaimer: Charges associated with data plan usage may ensue</string>
+    <string name="backup_calling_settings_title" translatable="false">Voice Over Cellular Internet</string>
+    <string name="keywords_backup_calling" translatable="false">Voice Over Cellular Internet</string>
+</resources>

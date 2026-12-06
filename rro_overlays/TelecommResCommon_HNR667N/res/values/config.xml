@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the stock overlay by tools/overlay-to-source.py; values unchanged. -->
+<resources>
+    <bool name="tty_enabled">true</bool>
+    <string name="dialer_default_class" translatable="false">com.android.dialer.app.DialtactsActivity</string>
+    <string name="incall_default_class" translatable="false">com.android.incallui.InCallServiceImpl</string>
+</resources>

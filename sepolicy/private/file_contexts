@@ -1,0 +1,7 @@
+# Hisense labels (stock system_ext file_contexts)
+/kdebuginfo(/.*)?                                       u:object_r:kdebuginfo_data_file:s0
+/phonelog(/.*)?                                         u:object_r:phonelog_file:s0
+/data/vendor/sensor(/.*)?                               u:object_r:sensor_data_file:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/diag     u:object_r:diag_block_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/flag     u:object_r:flag_block_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/atp      u:object_r:flag_block_device:s0

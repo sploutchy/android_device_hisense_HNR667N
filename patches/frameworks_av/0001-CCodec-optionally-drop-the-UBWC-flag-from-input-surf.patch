@@ -1,0 +1,37 @@
+From 697a406ca7f5e48680d23dcc6b1ae778e669a286 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 07:51:38 +0100
+Subject: [PATCH] CCodec: optionally drop the UBWC flag from input surface
+ usage
+
+Devices whose vendor disables UBWC in gralloc while the encoder still requests
+UBWC input (Hisense A10, e-ink) crash the camera HAL when recording: CamX sizes
+buffers for UBWC but gralloc allocates linear NV12. Opt-in via
+ro.media.c2.strip_ubwc_input_usage.
+
+Change-Id: I43e35f3d1e9399b05aeb1f6457c4268e56103b02
+---
+ media/codec2/sfplugin/CCodec.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/media/codec2/sfplugin/CCodec.cpp b/media/codec2/sfplugin/CCodec.cpp
+index ea44e12..a0cf999 100644
+--- a/media/codec2/sfplugin/CCodec.cpp
++++ b/media/codec2/sfplugin/CCodec.cpp
+@@ -1855,6 +1855,13 @@ void CCodec::configure(const sp<AMessage> &msg) {
+             if (config->mISConfig) {
+                 C2AndroidMemoryUsage androidUsage(C2MemoryUsage(usage.value));
+                 config->mISConfig->mUsage = androidUsage.asGrallocUsage();
++                // Devices whose vendor disables UBWC in gralloc (e.g. e-ink panels) while the
++                // encoder still requests UBWC input: the camera HAL then sizes buffers for UBWC
++                // but gets linear ones and aborts. Drop the private UBWC flag there.
++                if (base::GetBoolProperty("ro.media.c2.strip_ubwc_input_usage", false)) {
++                    constexpr uint64_t kPrivateAllocUbwc = 1ULL << 28;  // GRALLOC_USAGE_PRIVATE_0
++                    config->mISConfig->mUsage &= ~kPrivateAllocUbwc;
++                }
+             }
+             config->mInputFormat->setInt64("android._C2MemoryUsage", usage.value);
+         }
+-- 
+2.53.0
+

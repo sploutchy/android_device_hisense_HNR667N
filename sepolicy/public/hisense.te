@@ -1,0 +1,26 @@
+# Hisense types from the stock system_ext policy (system_ext_sepolicy.cil, build 105).
+# The stock vendor policy grants its HALs access to them through the versioned names
+# (<type>_34_0), mapped in private/compat/34.0/34.0.cil. Only types the vendor actually uses.
+
+# /sys/debug_control/ (camera OTP, lights, charger, audio), /sys/class/flashlight_core + LEDs,
+# touch panel function nodes, boot info
+type sysfs_debug_control, fs_type, sysfs_type;
+type sysfs_brightness_flashlight, fs_type, sysfs_type;
+type sysfs_ctp_func, fs_type, sysfs_type, mlstrustedobject;
+type sysfs_bootinfo, fs_type, sysfs_type;
+type proc_debug_control, fs_type, proc_type;
+type proc_kexmlog, fs_type, proc_type;
+
+# /kdebuginfo partition (e-ink bitmap mode, battery/power logs), /phonelog
+type kdebuginfo_data_file, file_type;
+type phonelog_file, file_type;
+# /data/vendor/sensor (sensor calibration)
+type sensor_data_file, file_type, data_file_type;
+# by-name/diag (calibration data read by camera, audio, sensors), by-name/flag
+type diag_block_device, dev_type;
+type flag_block_device, dev_type;
+
+# Audio HAL properties, factory calibration / MAC properties
+system_public_prop(doublemic_prop)
+system_public_prop(sound_effect_prop)
+system_public_prop(system_factory_prop)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Source version of the stock overlay TelephonyResCommon_Sys (Hisense A10 build 105), values unchanged. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.android.phone.overlay.common">
+    <overlay android:targetPackage="com.android.phone"
+             android:isStatic="true" />
+</manifest>

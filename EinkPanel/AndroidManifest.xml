@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.hisense.a10.einkpanel">
+
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- Own lock-screen picture = Android's lock screen wallpaper (see LockScreenActivity). -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL" />
+
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="false">
+        <!-- Not exported: only system_server (side-button KeyHandler) starts it. -->
+        <activity
+            android:name=".PanelActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:theme="@style/PanelTheme" />
+        <!-- Side button settings (stock "Smart Key" equivalent); also reachable from
+             the panel's "E-ink settings" button. -->
+        <activity
+            android:name=".SideButtonActivity"
+            android:label="Side button"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- E-ink lock screen settings (stock "Lock screen style"). -->
+        <activity
+            android:name=".LockScreenActivity"
+            android:label="E-ink lock screen"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

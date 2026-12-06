@@ -1,0 +1,5 @@
+runtime_resource_overlay {
+    name: "NcmTetheringResCommon_HNR667N",
+    product_specific: true,
+    aaptflags: ["--keep-raw-values"],
+}

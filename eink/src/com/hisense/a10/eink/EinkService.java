@@ -1,0 +1,625 @@
+/*
+ * Hisense A10 (HNR667N) e-ink service.
+ *
+ * Runs inside system_server (started via config_deviceSpecificSystemServices),
+ * because the stock vendor SELinux policy lets system_server write the e-ink and
+ * front-light sysfs nodes. Behaviour mirrors what was observed on the stock
+ * system:
+ *
+ *  - Hisense's composer only notices new frames when SurfaceFlinger composes on
+ *    the GPU, so client composition is forced at boot (SurfaceFlinger 1008,
+ *    the same call as the developer option "Disable HW overlays").
+ *  - The e-ink refresh mode (1 balanced, 3 clear, 6 smooth, 9 speed) is written
+ *    to epd_display_mode; the composer picks it up via a kernel uevent.
+ *  - The front light has two channels (aw99703-bl-1 warm, -bl-2 cold, 0..2047).
+ *    The system brightness is split with Hisense's 36-step warm/cold tables.
+ *  - Animations are switched off once, on first boot (stock does the same).
+ *
+ *  - Per-app refresh modes: the mode follows the app in front (like Hisense's
+ *    "Application Display Mode"); the side button (KeyHandler) cycles it.
+ *  - Lock screen: an image (clock, notifications, picture) pushed to the panel through
+ *    the composer's bitmap mode when the display goes off (LockScreen, replaces AOD).
+ *
+ * Settings (adb shell settings put system <key> <value>):
+ *   hisense_eink_mode       1 | 3 | 6 | 9      default mode (default 3)
+ *   hisense_eink_app_modes  pkg:mode,pkg:mode  per-app modes (written by the side button)
+ *   hisense_light_warmth    1..36              (default 1 = coldest)
+ *   hisense_light_off       0 | 1              front light off (panel "Off" button)
+ *   hisense_eink_clear      any new value      full refresh (panel "Refresh screen")
+ *   hisense_back_screen     0 | 1              colour screen active (switching, like stock:
+ *                                              powers the LT7911C bridge, e-ink front light
+ *                                              off; back to 0 when detached and at boot)
+ *   hisense_eink_app_enhance pkg,pkg           apps with "display effect enhancement"
+ *                                              (0x200000 flag, Balanced/Smooth only)
+ */
+
+package com.hisense.a10.eink;
+
+import android.app.ActivityManager;
+import android.app.ActivityTaskManager;
+import android.app.TaskStackListener;
+import android.app.UiModeManager;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.database.ContentObserver;
+import android.hardware.display.DisplayManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
+import android.os.ServiceManager;
+import android.os.UEventObserver;
+import android.os.UserHandle;
+import android.provider.Settings;
+import android.util.Slog;
+import android.view.Display;
+
+import com.android.server.SystemService;
+
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+public final class EinkService extends SystemService {
+    private static final String TAG = "HisenseEink";
+
+    private static final String EPD_DIR = "/sys/devices/platform/soc/soc:qcom,dsi-display-primary/";
+    private static final String EPD_DISPLAY_MODE = EPD_DIR + "epd_display_mode";
+    private static final String LIGHT_WARM = "/sys/class/leds/aw99703-bl-1/brightness";
+    private static final String LIGHT_COLD = "/sys/class/leds/aw99703-bl-2/brightness";
+    private static final int LIGHT_MAX = 2047;
+
+    private static final String KEY_MODE = "hisense_eink_mode";
+    private static final String KEY_WARMTH = "hisense_light_warmth";
+    private static final String KEY_INITIALIZED = "hisense_eink_initialized";
+    private static final String KEY_APP_MODES = "hisense_eink_app_modes";
+    private static final String EPD_FORCE_CLEAR = EPD_DIR + "epd_force_clear";
+    private static final int[] MODE_CYCLE = {3, 1, 6, 9};
+    private static final String KEY_BACK_SCREEN = "hisense_back_screen";
+    private static final String KEY_LIGHT_OFF = "hisense_light_off";
+    private static final String KEY_APP_ENHANCE = "hisense_eink_app_enhance";
+    private static final int ENHANCE_FLAG = 0x200000;
+    private static final String BACK_LCD_STATE = "/sys/lt7911c/lt7911c_back_lcd_states";
+    private static final String KEY_CLEAR = "hisense_eink_clear";
+    /** Our own panel must not count as the "app in front". */
+    static final String PANEL_PACKAGE = "com.hisense.a10.einkpanel";
+    private static final String BACK_SCREEN_ENABLE = "/sys/lt7911c/lt7911c_back_screen_enable";
+
+    private static final int MODE_DEFAULT = 3;
+    private static final int WARMTH_DEFAULT = 1;
+
+    // Hisense's colour-temperature tables (stock EpdManagerService, build 105).
+    // Index = warmth level - 1; warm + cold = 1 for every level.
+    private static final float[] WARM_PERCENT = {
+        0.0f, 0.022f, 0.0441f, 0.0663f, 0.0886f, 0.111f, 0.1335f, 0.156f, 0.1787f,
+        0.2014f, 0.2242f, 0.2471f, 0.2701f, 0.2932f, 0.3164f, 0.3397f, 0.3631f, 0.3866f,
+        0.4101f, 0.4338f, 0.4576f, 0.4814f, 0.5054f, 0.5294f, 0.5536f, 0.5778f, 0.6022f,
+        0.6266f, 0.6512f, 0.6758f, 0.7006f, 0.7254f, 0.7504f, 0.7755f, 0.8006f, 0.8259f,
+    };
+    private static final float[] COLD_PERCENT = {
+        1.0f, 0.978f, 0.9559f, 0.9337f, 0.9114f, 0.889f, 0.8665f, 0.844f, 0.8213f,
+        0.7986f, 0.7758f, 0.7529f, 0.7299f, 0.7068f, 0.6836f, 0.6603f, 0.6369f, 0.6134f,
+        0.5899f, 0.5662f, 0.5425f, 0.5186f, 0.4946f, 0.4706f, 0.4464f, 0.4222f, 0.3978f,
+        0.3734f, 0.3489f, 0.3242f, 0.2994f, 0.2746f, 0.2496f, 0.2245f, 0.1994f, 0.1741f,
+    };
+
+    private final HandlerThread mThread = new HandlerThread(TAG);
+    private Handler mHandler;
+    private DisplayManager mDisplayManager;
+    private LockScreen mLockScreen;
+    private int mLastWarm = -1;
+    private int mLastCold = -1;
+    private int mLastMode = -1;
+    private volatile String mForegroundPackage;
+    private volatile boolean mLightOff;
+    private volatile boolean mColourActive;
+
+    private static volatile EinkService sInstance;
+
+    /** Used by KeyHandler, which runs in the same process (system_server). */
+    static EinkService getInstance() {
+        return sInstance;
+    }
+
+    /** Package of the last real app in front (for the panel). */
+    String getForegroundPackage() {
+        return mForegroundPackage;
+    }
+
+    public EinkService(Context context) {
+        super(context);
+    }
+
+    @Override
+    public void onStart() {
+        mThread.start();
+        mHandler = new Handler(mThread.getLooper());
+        sInstance = this;
+    }
+
+    @Override
+    public void onBootPhase(int phase) {
+        if (phase == PHASE_SYSTEM_SERVICES_READY) {
+            mHandler.post(() -> {
+                forceClientComposition();
+                applyMode();
+            });
+        } else if (phase == PHASE_THIRD_PARTY_APPS_CAN_START) {
+            mHandler.post(this::startFrontLight);
+            mLockScreen = new LockScreen(getContext(), mHandler);
+            mHandler.post(mLockScreen::start);
+            registerSettingsObservers();
+            registerTaskListener();
+        } else if (phase == PHASE_BOOT_COMPLETED) {
+            mHandler.post(() -> {
+                // Re-assert in case SurfaceFlinger was not ready earlier.
+                forceClientComposition();
+                applyFirstBootDefaults();
+            });
+        }
+    }
+
+    // ---- SurfaceFlinger -------------------------------------------------------
+
+    private void forceClientComposition() {
+        IBinder flinger = ServiceManager.getService("SurfaceFlinger");
+        if (flinger == null) {
+            Slog.w(TAG, "SurfaceFlinger not available");
+            return;
+        }
+        Parcel data = Parcel.obtain();
+        try {
+            data.writeInterfaceToken("android.ui.ISurfaceComposer");
+            data.writeInt(1);
+            flinger.transact(1008, data, null, 0);
+            Slog.i(TAG, "forced GPU (client) composition");
+        } catch (RemoteException | SecurityException e) {
+            Slog.e(TAG, "SurfaceFlinger 1008 failed", e);
+        } finally {
+            data.recycle();
+        }
+    }
+
+    // ---- E-ink mode -------------------------------------------------------------
+
+    private int defaultMode() {
+        return Settings.System.getIntForUser(getContext().getContentResolver(),
+                KEY_MODE, MODE_DEFAULT, UserHandle.USER_SYSTEM);
+    }
+
+    private Map<String, Integer> readAppModes() {
+        Map<String, Integer> map = new HashMap<>();
+        String raw = Settings.System.getStringForUser(getContext().getContentResolver(),
+                KEY_APP_MODES, UserHandle.USER_SYSTEM);
+        if (raw == null) return map;
+        for (String entry : raw.split(",")) {
+            int colon = entry.lastIndexOf(':');
+            if (colon <= 0) continue;
+            try {
+                map.put(entry.substring(0, colon).trim(),
+                        Integer.parseInt(entry.substring(colon + 1).trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return map;
+    }
+
+    private void writeAppModes(Map<String, Integer> map) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Integer> e : map.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        Settings.System.putStringForUser(getContext().getContentResolver(), KEY_APP_MODES,
+                sb.toString(), UserHandle.USER_SYSTEM);
+    }
+
+    private int currentModeFor(String pkg) {
+        if (pkg != null) {
+            Integer m = readAppModes().get(pkg);
+            if (m != null) return m;
+        }
+        return defaultMode();
+    }
+
+    private void applyMode() {
+        int mode = currentModeFor(mForegroundPackage);
+        if (mode != 1 && mode != 3 && mode != 6 && mode != 9) {
+            Slog.w(TAG, "ignoring invalid mode " + mode);
+            mode = MODE_DEFAULT;
+        }
+        int value = mode;
+        if ((mode == 1 || mode == 6) && isEnhanced(mForegroundPackage)) {
+            value |= ENHANCE_FLAG;
+        }
+        if (value == mLastMode) return;
+        if (writeNode(EPD_DISPLAY_MODE, Integer.toString(value))) {
+            mLastMode = value;
+            Slog.i(TAG, "e-ink mode 0x" + Integer.toHexString(value));
+        }
+    }
+
+    private boolean isEnhanced(String pkg) {
+        if (pkg == null) return false;
+        String raw = Settings.System.getStringForUser(getContext().getContentResolver(),
+                KEY_APP_ENHANCE, UserHandle.USER_SYSTEM);
+        if (raw == null) return false;
+        for (String p : raw.split(",")) {
+            if (pkg.equals(p.trim())) return true;
+        }
+        return false;
+    }
+
+    /** Side button click: full refresh to clear ghosting. */
+    void forceClear() {
+        mHandler.post(() -> {
+            if (writeNode(EPD_FORCE_CLEAR, "1")) Slog.i(TAG, "force clear");
+        });
+    }
+
+    /** Side button double click: next mode for the app in front, remembered per app. */
+    void cycleModeForForegroundApp() {
+        mHandler.post(() -> {
+            String pkg = mForegroundPackage;
+            int current = currentModeFor(pkg);
+            int next = MODE_CYCLE[0];
+            for (int i = 0; i < MODE_CYCLE.length; i++) {
+                if (MODE_CYCLE[i] == current) {
+                    next = MODE_CYCLE[(i + 1) % MODE_CYCLE.length];
+                    break;
+                }
+            }
+            if (pkg != null) {
+                Map<String, Integer> map = readAppModes();
+                map.put(pkg, next);
+                writeAppModes(map); // observer re-applies
+            } else {
+                Settings.System.putIntForUser(getContext().getContentResolver(), KEY_MODE,
+                        next, UserHandle.USER_SYSTEM);
+            }
+            Slog.i(TAG, "mode for " + pkg + " -> " + next);
+        });
+    }
+
+    /** Side button "Clear/Smooth": toggle the app in front between Clear (3) and Smooth (6). */
+    void toggleClearSmoothForForegroundApp() {
+        mHandler.post(() -> {
+            String pkg = mForegroundPackage;
+            int next = currentModeFor(pkg) == 3 ? 6 : 3;
+            if (pkg != null) {
+                Map<String, Integer> map = readAppModes();
+                map.put(pkg, next);
+                writeAppModes(map);
+            } else {
+                Settings.System.putIntForUser(getContext().getContentResolver(), KEY_MODE,
+                        next, UserHandle.USER_SYSTEM);
+            }
+            Slog.i(TAG, "clear/smooth for " + pkg + " -> " + next);
+        });
+    }
+
+    /** Front light off/on (brightness setting unchanged), persisted for the panel. */
+    void toggleFrontLight() {
+        mHandler.post(() -> Settings.System.putIntForUser(getContext().getContentResolver(),
+                KEY_LIGHT_OFF, mLightOff ? 0 : 1, UserHandle.USER_SYSTEM));
+    }
+
+    /** Side button / panel: switch between e-ink and colour screen. */
+    void toggleColourScreen() {
+        mHandler.post(() -> Settings.System.putIntForUser(getContext().getContentResolver(),
+                KEY_BACK_SCREEN, mColourActive ? 0 : 1, UserHandle.USER_SYSTEM));
+    }
+
+    private void applyColourScreen() {
+        boolean on = Settings.System.getIntForUser(getContext().getContentResolver(),
+                KEY_BACK_SCREEN, 0, UserHandle.USER_SYSTEM) != 0;
+        if (on && !"1".equals(readNode(BACK_LCD_STATE))) {
+            Slog.i(TAG, "colour screen not attached, staying on e-ink");
+            Settings.System.putIntForUser(getContext().getContentResolver(), KEY_BACK_SCREEN, 0,
+                    UserHandle.USER_SYSTEM);
+            return;
+        }
+        if (writeNode(BACK_SCREEN_ENABLE, on ? "1" : "0")) {
+            mColourActive = on;
+            mLastWarm = -1;
+            mLastCold = -1;
+            updateFrontLight();
+            setNavForColourScreen(on);
+            mHandler.removeCallbacks(mDetachPoll);
+            if (on) mHandler.postDelayed(mDetachPoll, DETACH_POLL_MS);
+            Slog.i(TAG, "colour screen " + (on ? "active" : "off"));
+        }
+    }
+
+    // While the colour screen is active, check every 2 s that it is still attached
+    // (the detach uevent's DEVPATH differs from what stock observes).
+    private static final long DETACH_POLL_MS = 2000;
+    private final Runnable mDetachPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!mColourActive) return;
+            if (!"1".equals(readNode(BACK_LCD_STATE))) {
+                Slog.i(TAG, "colour screen detached (poll), back to e-ink");
+                Settings.System.putIntForUser(getContext().getContentResolver(),
+                        KEY_BACK_SCREEN, 0, UserHandle.USER_SYSTEM);
+                return;
+            }
+            mHandler.postDelayed(this, DETACH_POLL_MS);
+        }
+    };
+
+    // Gestures are hard to use at the edges of the small colour screen: use the
+    // 3-button bar while it is active and restore the user's mode afterwards.
+    private static final String NAV_CATEGORY = "android.theme.customization.navbar";
+    private static final String NAV_3BUTTON = "com.android.internal.systemui.navbar.threebutton";
+    // Persisted so a reboot while the colour screen is active does not leave the
+    // 3-button bar on for good.
+    private static final String KEY_SAVED_NAV = "hisense_saved_nav_overlay";
+
+    private void setNavForColourScreen(boolean colour) {
+        try {
+            android.content.om.IOverlayManager om = android.content.om.IOverlayManager.Stub
+                    .asInterface(ServiceManager.getService(Context.OVERLAY_SERVICE));
+            if (om == null) return;
+            if (colour) {
+                String current = null;
+                for (String pkg : new String[] {
+                        "com.android.internal.systemui.navbar.gestural", NAV_3BUTTON,
+                        "com.android.internal.systemui.navbar.twobutton"}) {
+                    android.content.om.OverlayInfo info = om.getOverlayInfo(pkg,
+                            UserHandle.USER_SYSTEM);
+                    if (info != null && info.isEnabled()) current = pkg;
+                }
+                if (current == null || NAV_3BUTTON.equals(current)) return;
+                Settings.System.putStringForUser(getContext().getContentResolver(),
+                        KEY_SAVED_NAV, current, UserHandle.USER_SYSTEM);
+                om.setEnabledExclusiveInCategory(NAV_3BUTTON, UserHandle.USER_SYSTEM);
+            } else {
+                restoreSavedNav(om);
+            }
+        } catch (RemoteException | RuntimeException e) {
+            Slog.w(TAG, "navigation mode switch failed: " + e.getMessage());
+        }
+    }
+
+    private void restoreSavedNav(android.content.om.IOverlayManager om) throws RemoteException {
+        String saved = Settings.System.getStringForUser(getContext().getContentResolver(),
+                KEY_SAVED_NAV, UserHandle.USER_SYSTEM);
+        if (saved == null || saved.isEmpty()) return;
+        om.setEnabledExclusiveInCategory(saved, UserHandle.USER_SYSTEM);
+        Settings.System.putStringForUser(getContext().getContentResolver(), KEY_SAVED_NAV, "",
+                UserHandle.USER_SYSTEM);
+        Slog.i(TAG, "navigation mode restored: " + saved);
+    }
+
+    private void startColourScreenObserver() {
+        // A reboot while the colour screen was active: restore the user's navigation mode.
+        try {
+            android.content.om.IOverlayManager om = android.content.om.IOverlayManager.Stub
+                    .asInterface(ServiceManager.getService(Context.OVERLAY_SERVICE));
+            if (om != null) restoreSavedNav(om);
+        } catch (RemoteException | RuntimeException e) {
+            Slog.w(TAG, "navigation restore failed: " + e.getMessage());
+        }
+        // Attach/detach of the colour screen (stock observes the same DEVPATH).
+        new UEventObserver() {
+            @Override
+            public void onUEvent(UEventObserver.UEvent event) {
+                mHandler.post(() -> {
+                    if (mColourActive && !"1".equals(readNode(BACK_LCD_STATE))) {
+                        Slog.i(TAG, "colour screen detached, back to e-ink");
+                        Settings.System.putIntForUser(getContext().getContentResolver(),
+                                KEY_BACK_SCREEN, 0, UserHandle.USER_SYSTEM);
+                    }
+                });
+            }
+        }.startObserving("lt7911c");
+        // Always start on the e-ink screen.
+        Settings.System.putIntForUser(getContext().getContentResolver(), KEY_BACK_SCREEN, 0,
+                UserHandle.USER_SYSTEM);
+        applyColourScreen();
+    }
+
+    private void readLightOff() {
+        mLightOff = Settings.System.getIntForUser(getContext().getContentResolver(),
+                KEY_LIGHT_OFF, 0, UserHandle.USER_SYSTEM) != 0;
+        mLastWarm = -1;
+        mLastCold = -1;
+    }
+
+    private void registerTaskListener() {
+        try {
+            ActivityTaskManager.getService().registerTaskStackListener(new TaskStackListener() {
+                @Override
+                public void onTaskMovedToFront(ActivityManager.RunningTaskInfo info) {
+                    onForegroundTask(info);
+                }
+
+                @Override
+                public void onTaskCreated(int taskId, android.content.ComponentName name) {
+                    if (name != null) onForegroundPackage(name.getPackageName());
+                }
+            });
+        } catch (RemoteException e) {
+            Slog.e(TAG, "registerTaskStackListener failed", e);
+        }
+    }
+
+    private void onForegroundTask(ActivityManager.RunningTaskInfo info) {
+        if (info == null || info.topActivity == null) return;
+        if (info.displayId != Display.DEFAULT_DISPLAY) return;
+        onForegroundPackage(info.topActivity.getPackageName());
+    }
+
+    private void onForegroundPackage(String pkg) {
+        if (pkg == null || pkg.equals(mForegroundPackage) || PANEL_PACKAGE.equals(pkg)) return;
+        mForegroundPackage = pkg;
+        mHandler.post(this::applyMode);
+    }
+
+    // ---- Front light ----------------------------------------------------------
+
+    private void startFrontLight() {
+        mDisplayManager = getContext().getSystemService(DisplayManager.class);
+        if (mDisplayManager == null) {
+            Slog.e(TAG, "no DisplayManager, front light not managed");
+            return;
+        }
+        mDisplayManager.registerDisplayListener(new DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int displayId) {}
+            @Override public void onDisplayRemoved(int displayId) {}
+            @Override public void onDisplayChanged(int displayId) {
+                if (displayId == Display.DEFAULT_DISPLAY) updateFrontLight();
+            }
+        }, mHandler, DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS
+                | DisplayManager.EVENT_TYPE_DISPLAY_STATE);
+        // Screen on/off: the front light follows interactivity, not only the display state.
+        android.content.IntentFilter filter = new android.content.IntentFilter();
+        filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
+        filter.addAction(android.content.Intent.ACTION_SCREEN_OFF);
+        getContext().registerReceiver(new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, android.content.Intent intent) {
+                updateFrontLight();
+                applyMode();
+            }
+        }, filter, null, mHandler);
+        updateFrontLight();
+    }
+
+    private void updateFrontLight() {
+        if (mDisplayManager == null) return;
+        Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
+        // Only light the panel while the device is interactive (not while going to sleep).
+        android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
+        boolean interactive = pm == null || pm.isInteractive();
+        boolean on = display != null && display.getState() == Display.STATE_ON && interactive;
+        float brightness = mDisplayManager.getBrightness(Display.DEFAULT_DISPLAY);
+        if (!on || mLightOff || mColourActive || Float.isNaN(brightness) || brightness < 0f) {
+            brightness = 0f;
+        }
+        if (brightness > 1f) brightness = 1f;
+
+        int level = Settings.System.getIntForUser(getContext().getContentResolver(),
+                KEY_WARMTH, WARMTH_DEFAULT, UserHandle.USER_SYSTEM);
+        int index = Math.max(0, Math.min(WARM_PERCENT.length - 1, level - 1));
+
+        float total = brightness * LIGHT_MAX;
+        int warm = Math.min(LIGHT_MAX, Math.round(total * WARM_PERCENT[index]));
+        int cold = Math.min(LIGHT_MAX, Math.round(total * COLD_PERCENT[index]));
+        if (warm == mLastWarm && cold == mLastCold) return;
+        boolean ok = writeNode(LIGHT_WARM, Integer.toString(warm));
+        ok &= writeNode(LIGHT_COLD, Integer.toString(cold));
+        if (ok) {
+            mLastWarm = warm;
+            mLastCold = cold;
+        }
+        Slog.d(TAG, "front light on=" + on + " brightness=" + brightness
+                + " level=" + (index + 1) + " warm=" + warm + " cold=" + cold);
+    }
+
+    // ---- Settings ---------------------------------------------------------------
+
+    private void registerSettingsObservers() {
+        ContentResolver cr = getContext().getContentResolver();
+        ContentObserver observer = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange, Uri uri) {
+                if (Settings.System.getUriFor(KEY_MODE).equals(uri)
+                        || Settings.System.getUriFor(KEY_APP_MODES).equals(uri)) {
+                    applyMode();
+                } else if (Settings.System.getUriFor(KEY_CLEAR).equals(uri)) {
+                    if (writeNode(EPD_FORCE_CLEAR, "1")) Slog.i(TAG, "force clear (panel)");
+                } else if (Settings.System.getUriFor(KEY_LIGHT_OFF).equals(uri)) {
+                    readLightOff();
+                    updateFrontLight();
+                } else if (Settings.System.getUriFor(KEY_BACK_SCREEN).equals(uri)) {
+                    applyColourScreen();
+                } else if (Settings.System.getUriFor(KEY_APP_ENHANCE).equals(uri)) {
+                    mLastMode = -1;
+                    applyMode();
+                } else {
+                    updateFrontLight();
+                }
+            }
+        };
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_MODE), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_WARMTH), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_APP_MODES), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_BACK_SCREEN), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_CLEAR), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_LIGHT_OFF), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_APP_ENHANCE), false, observer,
+                UserHandle.USER_ALL);
+        readLightOff();
+        mHandler.post(this::startColourScreenObserver);
+    }
+
+    private void applyFirstBootDefaults() {
+        ContentResolver cr = getContext().getContentResolver();
+        if (Settings.Global.getInt(cr, KEY_INITIALIZED, 0) != 0) return;
+        // Animations make e-ink ghost and flash; stock sets all scales to 0.
+        Settings.Global.putFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, 0f);
+        Settings.Global.putFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 0f);
+        Settings.Global.putFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 0f);
+        // Light theme: dark backgrounds ghost badly on e-ink (LineageOS defaults to dark).
+        UiModeManager uiMode = getContext().getSystemService(UiModeManager.class);
+        if (uiMode != null) {
+            try {
+                uiMode.setNightMode(UiModeManager.MODE_NIGHT_NO);
+            } catch (RuntimeException e) {
+                Slog.e(TAG, "setNightMode failed", e);
+            }
+        }
+        // Debug (DSU test) builds only: the LineageOS setup wizard ignores
+        // ro.setupwizard.mode, so mark setup done and disable the wizard here.
+        if ("DISABLED".equals(android.os.SystemProperties.get("ro.setupwizard.mode"))) {
+            Settings.Global.putInt(cr, Settings.Global.DEVICE_PROVISIONED, 1);
+            Settings.Secure.putIntForUser(cr, Settings.Secure.USER_SETUP_COMPLETE, 1,
+                    UserHandle.USER_SYSTEM);
+            try {
+                getContext().getPackageManager().setApplicationEnabledSetting(
+                        "org.lineageos.setupwizard",
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+                        0);
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "cannot disable setup wizard: " + e.getMessage());
+            }
+            Slog.i(TAG, "debug build: setup wizard skipped");
+        }
+        Settings.Global.putInt(cr, KEY_INITIALIZED, 1);
+        Slog.i(TAG, "first boot: animations off, light theme");
+    }
+
+    // ---- sysfs ------------------------------------------------------------------
+
+    private static String readNode(String path) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(path))) {
+            String line = r.readLine();
+            return line != null ? line.trim() : null;
+        } catch (IOException e) {
+            Slog.w(TAG, "read " + path + " failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static boolean writeNode(String path, String value) {
+        try (FileOutputStream out = new FileOutputStream(path)) {
+            out.write(value.getBytes(StandardCharsets.US_ASCII));
+            return true;
+        } catch (IOException e) {
+            Slog.e(TAG, "write " + value + " to " + path + " failed: " + e.getMessage());
+            return false;
+        }
+    }
+}

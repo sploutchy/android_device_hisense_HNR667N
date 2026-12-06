@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Hisense face HAL opens the front camera itself during enrollment and renders the
+         preview into the Surface passed to FaceManager#enroll (as stock Settings does). A camera
+         preview in Settings would hold that camera and enrollment fails with CAMERA_IN_USE.
+         Needs patches/packages_apps_Settings/0001-* and 0002-*. -->
+    <bool name="config_face_enroll_preview_camera">false</bool>
+    <bool name="config_face_enroll_hal_preview">true</bool>
+</resources>

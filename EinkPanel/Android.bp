@@ -1,0 +1,28 @@
+//
+// Hisense A10 (HNR667N) e-ink quick panel, opened by a long press on the side button.
+//
+
+android_app {
+    name: "EinkPanel",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: ["privapp_whitelist_com.hisense.a10.einkpanel"],
+    // LineageOS's Updater installs A/B OTAs into the inactive slot b, which is empty
+    // on this phone (firmware included): booting it would brick the device. Leave
+    // the Updater out entirely; updates are flashed to slot a.
+    overrides: ["Updater"],
+}
+
+prebuilt_etc {
+    name: "privapp_whitelist_com.hisense.a10.einkpanel",
+    src: "privapp_whitelist_com.hisense.a10.einkpanel.xml",
+    // Without this the file is installed without ".xml" and is ignored, and
+    // system_server refuses to boot (privileged permission not allowlisted).
+    filename_from_src: true,
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

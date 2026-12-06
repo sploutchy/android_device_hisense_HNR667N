@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Hisense A10 (HNR667N): values from the stock FrameworksResCommon_Sys overlay (build 105),
+    reviewed one by one. Already in config.xml: VoLTE/VT/WFC flags,
+    doze, auto brightness, navigation bar.
+    Left out on purpose: satellite/Google "stargate"/"scone" and seemp entries, default SMS app
+    (com.android.mms), 240 Hz peak refresh, colour modes, LCD auto-brightness curve (the vendor
+    display config has its own), config_setColorTransformAccelerated and config_dozeAfterScreenOff
+    (e-ink / AOD behaviour), config_screenBrightnessDoze, deprecated Wi-Fi/tether/network arrays,
+    config_persistentDataPackageName (FRP; only relevant with Google apps).
+-->
+<resources>
+    <!-- Telephony (stock values) -->
+    <bool name="config_hotswapCapable">true</bool>
+    <bool name="config_sms_decode_gsm_8bit_data">true</bool>
+    <bool name="config_speed_up_audio_on_mt_calls">true</bool>
+    <bool name="config_stkNoAlphaUsrCnf">false</bool>
+    <bool name="config_switch_phone_on_voice_reg_state_change">false</bool>
+    <bool name="config_telephony5gNonStandalone">true</bool>
+    <bool name="config_telephony5gStandalone">true</bool>
+    <bool name="config_voice_data_sms_auto_fallback">true</bool>
+    <bool name="skip_restoring_network_selection">true</bool>
+    <bool name="config_cellBroadcastAppLinks">true</bool>
+    <string-array name="config_mobile_tcp_buffers" translatable="false">
+        <item>5gnr:2097152,6291456,16777216,512000,2097152,8388608</item>
+        <item>lte:2097152,4194304,8388608,262144,524288,1048576</item>
+        <item>lte_ca:4096,6291456,12582912,4096,1048576,4194304</item>
+        <item>umts:4094,87380,1220608,4096,16384,1220608</item>
+        <item>hspa:4094,87380,1220608,4096,16384,1220608</item>
+        <item>hsupa:4094,87380,1220608,4096,16384,1220608</item>
+        <item>hsdpa:4094,87380,1220608,4096,16384,1220608</item>
+        <item>hspap:4094,87380,1220608,4096,16384,1220608</item>
+        <item>edge:4093,26280,35040,4096,16384,35040</item>
+        <item>gprs:4092,8760,11680,4096,8760,11680</item>
+        <item>evdo:4094,87380,524288,4096,16384,262144</item>
+    </string-array>
+    <string-array name="config_network_type_tcp_buffers" translatable="false">
+        <item>NR_SA_MMWAVE:2097152,6291456,16777216,512000,2097152,8388608</item>
+        <item>NR_SA:2097152,6291456,16777216,512000,2097152,8388608</item>
+        <item>NR_NSA_MMWAVE:2097152,6291456,16777216,512000,2097152,8388608</item>
+        <item>NR_NSA:2097152,6291456,16777216,512000,2097152,8388608</item>
+        <item>LTE:2097152,4194304,8388608,262144,524288,1048576</item>
+        <item>LTE_CA:4096,6291456,12582912,4096,1048576,4194304</item>
+        <item>UMTS:4094,87380,1220608,4096,16384,1220608</item>
+        <item>HSPA:4094,87380,1220608,4096,16384,1220608</item>
+        <item>HSUPA:4094,87380,1220608,4096,16384,1220608</item>
+        <item>HSDPA:4094,87380,1220608,4096,16384,1220608</item>
+        <item>HSPA+:4094,87380,1220608,4096,16384,1220608</item>
+        <item>EDGE:4093,26280,35040,4096,16384,35040</item>
+        <item>GPRS:4092,8760,11680,4096,8760,11680</item>
+        <item>EvDo_0:4094,87380,524288,4096,16384,262144</item>
+        <item>EvDo_A:4094,87380,524288,4096,16384,262144</item>
+        <item>EvDo_B:4094,87380,524288,4096,16384,262144</item>
+    </string-array>
+    <!-- Wi-Fi calling: Qualcomm IWLAN (vendor.qti.iwlan is in the stock vendor partition) -->
+    <string name="config_qualified_networks_service_package" translatable="false">vendor.qti.iwlan</string>
+    <string name="config_wlan_data_service_package" translatable="false">vendor.qti.iwlan</string>
+    <string name="config_wlan_network_service_package" translatable="false">vendor.qti.iwlan</string>
+    <bool name="config_enable_iwlan_handover_policy">false</bool>
+    <bool name="config_enhanced_iwlan_handover_check">false</bool>
+    <!-- Bluetooth -->
+    <bool name="config_bluetooth_hfp_inband_ringing_support">true</bool>
+    <bool name="config_bluetooth_le_peripheral_mode_supported">true</bool>
+    <!-- Audio -->
+    <bool name="config_supportAudioSourceUnprocessed">true</bool>
+    <!-- Power / users -->
+    <bool name="config_unplugTurnsOnScreen">true</bool>
+    <bool name="config_enableMultiUserUI">true</bool>
+    <integer name="config_multiuserMaximumUsers">4</integer>
+</resources>

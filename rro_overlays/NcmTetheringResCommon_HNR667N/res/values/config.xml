@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the stock overlay by tools/overlay-to-source.py; values unchanged. -->
+<resources>
+    <string-array name="config_tether_ncm_regexs" translatable="false">
+        <item>ncm\\d</item>
+    </string-array>
+</resources>

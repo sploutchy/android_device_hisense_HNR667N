@@ -1,0 +1,7 @@
+# Hisense A10 (HNR667N) gpio-keys (two devices share this name: volume up, and the
+# extra side button on GPIO 124 which sends scan code 510).
+# Stock maps 510 to a Hisense-only key code "AI"; we use the standard MACRO_1,
+# handled by com.hisense.a10.eink.KeyHandler.
+
+key 115   VOLUME_UP
+key 510   MACRO_1

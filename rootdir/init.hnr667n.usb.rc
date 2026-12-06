@@ -1,0 +1,25 @@
+# Hisense A10 (HNR667N): no Qualcomm diag USB composition by default.
+# The stock vendor's init.qcom.usb.sh enables diag,serial_cdev,rmnet,dpl,qdss,adb
+# (modem diagnostic + serial ports) whenever ro.build.type != user; LineageOS builds are
+# userdebug. Clear it like a user build does, so the USB gadget HAL uses the normal
+# Android composition (charging / MTP / adb as chosen by the user).
+on property:persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb
+    setprop persist.vendor.usb.config ""
+
+on property:persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,adb
+    setprop persist.vendor.usb.config ""
+
+# The vendor's "on boot" copies persist.vendor.usb.config into sys.usb.config (and from
+# there into vendor.usb.config, which the gadget HAL uses whenever adb is enabled) before
+# the clear above has run. Clear those copies too.
+on property:sys.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb
+    setprop sys.usb.config ""
+
+on property:sys.usb.config=diag,serial_cdev,rmnet,dpl,adb
+    setprop sys.usb.config ""
+
+on property:vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb
+    setprop vendor.usb.config ""
+
+on property:vendor.usb.config=diag,serial_cdev,rmnet,dpl,adb
+    setprop vendor.usb.config ""

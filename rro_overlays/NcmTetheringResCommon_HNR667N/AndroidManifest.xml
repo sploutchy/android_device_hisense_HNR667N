@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Source version of the stock overlay NcmTetheringResCommon_Sys (Hisense A10 build 105), values unchanged. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.android.ncm.overlay.common">
+    <overlay android:targetPackage="com.android.networkstack.tethering"
+             android:targetName="TetheringConfig"
+             android:isStatic="true" />
+</manifest>

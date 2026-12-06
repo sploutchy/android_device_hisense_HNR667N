@@ -1,0 +1,54 @@
+From e39b98dd95b9c90b673ddc66a702f3f32b59fec5 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:55:11 +0100
+Subject: [PATCH] Settings: optionally skip the camera preview during face
+ enrollment
+
+Some face HALs open the camera themselves during enrollment (Hisense A10:
+the HAL gets a null preview surface and opens camera 1 itself). The preview
+fragment holds that camera, so the HAL fails with CAMERA_IN_USE and
+enrollment aborts. Add config_face_enroll_preview_camera (default true) so
+such devices can turn the preview camera off; the animation stays.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I78f4505d4827cb46ce020c3643e7086c4d4d6713
+---
+ res/values/config.xml                                        | 5 +++++
+ .../settings/biometrics/face/FaceEnrollPreviewFragment.java  | 5 +++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/res/values/config.xml b/res/values/config.xml
+index 3a8f8ab..e9a0d3a 100644
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -335,6 +335,11 @@
+      -->
+     <integer name="config_face_enroll_supported_posture">0</integer>
+ 
++    <!-- Whether face enrollment shows a live camera preview. Set to false on devices whose
++         face HAL opens the camera itself during enrollment (the preview would hold the camera
++         and the HAL would fail with CAMERA_IN_USE). -->
++    <bool name="config_face_enroll_preview_camera">true</bool>
++
+     <!-- Whether to show the "less secure" info section on the face enroll intro screen -->
+     <bool name="config_face_intro_show_less_secure">false</bool>
+ 
+diff --git a/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java b/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java
+index 853ca7c..0c7ce1b 100644
+--- a/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java
++++ b/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java
+@@ -272,6 +272,11 @@ public class FaceEnrollPreviewFragment extends InstrumentedPreferenceFragment
+      * @param height The height of the texture view
+      */
+     private void openCamera(int width, int height) {
++        if (!getResources().getBoolean(R.bool.config_face_enroll_preview_camera)) {
++            // The face HAL opens the camera itself; a preview camera here would block it.
++            Log.i(TAG, "Camera preview disabled by config_face_enroll_preview_camera");
++            return;
++        }
+         try {
+             setUpCameraOutputs();
+             mCameraManager.openCamera(mCameraId, mCameraStateCallback, mHandler);
+-- 
+2.53.0
+

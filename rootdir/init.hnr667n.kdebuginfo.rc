@@ -1,0 +1,11 @@
+# /kdebuginfo (Hisense debug partition, ext4): the stock composer's e-ink "bitmap mode"
+# reads the lock-screen image from /kdebuginfo/edpd/bitmap.raw, written by EinkService
+# (system_server). Mounted by stock's system init.rc; same options here. The vendor
+# partitions stay untouched.
+on post-fs
+    wait /dev/block/by-name/kdebuginfo
+    mount ext4 /dev/block/by-name/kdebuginfo /kdebuginfo nosuid noatime nodev barrier=1
+    chown root system /kdebuginfo
+    chmod 0771 /kdebuginfo
+    restorecon_recursive /kdebuginfo
+    mkdir /kdebuginfo/edpd 0770 system system

@@ -1,0 +1,8 @@
+# Hisense A10 (HNR667N): stop the Qualcomm qmipriod restart loop on userdebug builds.
+# qmipriod reads ro.build.type and, on non-user builds, logs to /data/vendor/qmipriod/log.txt.
+# The stock vendor policy does not allow vendor_qmipriod to search that directory, so it exits
+# with status 255 right away and init restarts it every 5 s (each crash also makes
+# flags_health_check reset server-configurable flags). It cannot run here either way; on stock
+# (a user build) it does not log and runs normally.
+on property:init.svc.vendor.qmipriod=restarting && property:ro.debuggable=1
+    stop vendor.qmipriod

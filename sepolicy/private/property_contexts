@@ -1,0 +1,8 @@
+# frameworks/av patch (patches/frameworks_av): drop UBWC from encoder input surface usage
+ro.media.c2.strip_ubwc_input_usage    u:object_r:media_config_prop:s0 exact bool
+# Hisense properties (stock system_ext property_contexts; vendor.* entries left to the vendor)
+persist.radio.doublemic      u:object_r:doublemic_prop:s0
+sys.smartpa.cali             u:object_r:system_factory_prop:s0
+sys.ftuse.                   u:object_r:system_factory_prop:s0
+persist.sys.wifi.addr        u:object_r:system_factory_prop:s0
+persist.sys.bt.addr          u:object_r:system_factory_prop:s0

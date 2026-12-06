@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- E-ink: the composer draws as soon as the display is on (no backlight to hold back), so
+         a fingerprint unlock from the lock image would first show the stale keyguard frame.
+         Wake only once the keyguard is gone. Needs patches/frameworks_base/0001-*. -->
+    <bool name="config_wakeAfterKeyguardGone">true</bool>
+
+    <!-- E-ink: keep the lock image while face unlock searches after a wake-up; recognised goes
+         straight to the unlocked screen. Needs patches/frameworks_base/0002-*. -->
+    <bool name="config_holdScreenOnForFaceAuth">true</bool>
+</resources>

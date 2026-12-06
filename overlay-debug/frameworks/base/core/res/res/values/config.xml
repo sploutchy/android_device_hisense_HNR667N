@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hisense A10 (HNR667N): debug (DSU test) builds only, see device.mk -->
+<resources>
+    <!-- No setup wizard in debug builds, so default to gesture navigation there.
+         2 = NAV_BAR_MODE_GESTURAL. Release builds keep the LineageOS default and the
+         wizard's choice. -->
+    <integer name="config_navBarInteractionMode">2</integer>
+</resources>

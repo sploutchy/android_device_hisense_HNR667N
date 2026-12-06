@@ -1,0 +1,4 @@
+# E-ink lock-screen image on /kdebuginfo (stock system_ext policy, build 105).
+allow init kdebuginfo_data_file:dir mounton;
+allow system_server kdebuginfo_data_file:dir { read write create getattr open add_name remove_name search };
+allow system_server kdebuginfo_data_file:file { read write create getattr setattr lock unlink open };

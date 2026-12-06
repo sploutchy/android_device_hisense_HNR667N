@@ -1,0 +1,4 @@
+# FocalTech fingerprint HAL (vendor) registers this AIDL service at startup.
+# Stock labels it in its system_ext policy; under our system it would fall
+# back to default_android_service, the add is denied and the HAL crashes.
+FocalFingerprintService                        u:object_r:hal_fingerprint_service:s0

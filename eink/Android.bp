@@ -1,0 +1,18 @@
+//
+// Hisense A10 (HNR667N) e-ink service, runs inside system_server.
+//
+
+java_library {
+    name: "hisense-eink-services",
+    installable: true,
+    sdk_version: "core_platform",
+
+    libs: [
+        "framework",
+        "services",
+    ],
+
+    srcs: [
+        "src/**/*.java",
+    ],
+}

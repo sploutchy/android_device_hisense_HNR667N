@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Source version of the stock overlay WifiResCommon_Sys (Hisense A10 build 105), values unchanged. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.android.wifi.resources.overlay.common">
+    <overlay android:targetPackage="com.android.wifi.resources"
+             android:targetName="WifiCustomization"
+             android:isStatic="true" />
+</manifest>

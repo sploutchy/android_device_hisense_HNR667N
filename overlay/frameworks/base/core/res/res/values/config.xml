@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Hisense A10 (HNR667N) framework overlay
+-->
+<resources>
+    <!-- E-ink service in system_server (device/hisense/HNR667N/eink). -->
+    <string-array name="config_deviceSpecificSystemServices" translatable="false">
+        <item>com.hisense.a10.eink.EinkService</item>
+    </string-array>
+
+    <!-- VoLTE / VT / Wi-Fi calling capable device (as stock FrameworksResCommon_Sys).
+         Without these, telephony disables Qualcomm's ImsService and hides the
+         VoLTE switch even when the carrier config allows VoLTE. -->
+    <bool name="config_device_volte_available">true</bool>
+    <bool name="config_device_vt_available">true</bool>
+    <bool name="config_device_wfc_ims_available">true</bool>
+    <bool name="config_carrier_volte_available">true</bool>
+    <!-- No Android AOD/doze (as stock in practice): the e-ink panel keeps its last image with the
+         display OFF; EinkService pushes a lock-screen bitmap instead (Hisense bitmap mode). Our
+         earlier doze-based AOD left the T2000 TCON hung after hours (2026-12-05).
+         config_dozeComponent, config_dozeAlwaysOn*, config_shortPressOnPowerBehavior and
+         config_powerDecoupleAutoSuspendModeFromDisplay therefore stay at the stock values. -->
+    <!-- Adaptive brightness (front light), as stock (FrameworksResCommon_Sys). The curve comes
+         from the vendor display config (DisplayDeviceConfig lux map), which already reports
+         auto-brightness as available. -->
+    <bool name="config_automatic_brightness_available">true</bool>
+    <!-- Software navigation bar, as stock (FrameworksResCommon_Sys). The AOSP default (false)
+         means no navigation bar window, so the edge back gesture never worked and the 3-button
+         bar never appeared on the colour screen (test 2026-12-04). -->
+    <bool name="config_showNavigationBar">true</bool>
+    <!-- E-ink: keep the display off until the keyguard / windows are drawn, so the panel goes
+         from the lock image straight to a finished frame (no stale keyguard frame). The face
+         screen-on hold in SystemUI needs up to 2 s; keep the keyguard-drawn timeout above it.
+         Needs patches/frameworks_base/0002-*. -->
+    <bool name="config_holdDisplayOffUntilDrawn">true</bool>
+    <integer name="config_keyguardDrawnTimeout">2500</integer>
+
+</resources>

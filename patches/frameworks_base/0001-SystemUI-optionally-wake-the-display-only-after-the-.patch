@@ -1,0 +1,106 @@
+From 4a8ad076e3a03ad2f535b275b393c8882ceec117 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 00:44:18 +0100
+Subject: [PATCH] SystemUI: optionally wake the display only after the keyguard
+ is gone
+
+On e-ink panels the composer draws whatever is composed as soon as the
+display is on; there is no backlight to keep dark until the unlocked frame is
+ready. In MODE_WAKE_AND_UNLOCK the display was woken before the keyguard was
+hidden, so the stale keyguard frame was drawn for about a second before the
+unlocked screen. With config_wakeAfterKeyguardGone the wake-up waits until the
+keyguard no longer shows (600 ms at most).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I7e67fb3c5978bd9bf3466c624f26ac22cdd60f45
+---
+ packages/SystemUI/res/values/config.xml       |  5 +++
+ .../phone/BiometricUnlockController.java      | 37 +++++++++++++++++++
+ 2 files changed, 42 insertions(+)
+
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index e0bc1ec0e..7b0e61673 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1186,4 +1186,9 @@
+ 
+     <!-- Indicates whether the tapping to open qs panel is supported -->
+     <bool name="config_statusBarTapToExpandShade">false</bool>
++    <!-- Wake the display only after the keyguard is gone when unlocking with a biometric from
++         screen off (MODE_WAKE_AND_UNLOCK). For panels that show what is composed as soon as the
++         display is on, without a backlight to hold back (e-ink). -->
++    <bool name="config_wakeAfterKeyguardGone">false</bool>
++
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java
+index 318d35ec3..d893a982f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BiometricUnlockController.java
+@@ -189,6 +189,13 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
+     private final BiometricUnlockLogger mLogger;
+     private final SystemClock mSystemClock;
+     private final boolean mOrderUnlockAndWake;
++    /**
++     * Wake the display only after the keyguard is gone in MODE_WAKE_AND_UNLOCK. For panels
++     * that show whatever is composed as soon as the display is on (e-ink, no backlight to
++     * hold back): otherwise the stale keyguard frame is drawn before the unlocked screen.
++     */
++    private final boolean mWakeAfterKeyguardGone;
++    private static final long WAKE_AFTER_KEYGUARD_GONE_TIMEOUT_MS = 600;
+     private final Lazy<SelectedUserInteractor> mSelectedUserInteractor;
+     private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
+     private long mLastFpFailureUptimeMillis;
+@@ -333,6 +340,7 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
+         mSystemClock = systemClock;
+         mOrderUnlockAndWake = resources.getBoolean(
+                 com.android.internal.R.bool.config_orderUnlockAndWake);
++        mWakeAfterKeyguardGone = resources.getBoolean(R.bool.config_wakeAfterKeyguardGone);
+         mSelectedUserInteractor = selectedUserInteractor;
+         mKeyguardTransitionInteractor = keyguardTransitionInteractor;
+         javaAdapter.alwaysCollectFlow(
+@@ -526,6 +534,10 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
+         final boolean wakeInKeyguard = mMode == MODE_WAKE_AND_UNLOCK_FROM_DREAM
+                 && mPowerManager.isInteractive() && mOrderUnlockAndWake
+                 && mOrderUnlockAndWake;
++        if (mWakeAfterKeyguardGone && mMode == MODE_WAKE_AND_UNLOCK && !wasDeviceInteractive) {
++            final Runnable directWakeUp = wakeUp;
++            wakeUp = () -> wakeWhenKeyguardGone(directWakeUp);
++        }
+ 
+         if (!com.android.systemui.Flags.newDozingKeyguardStates()) {
+             if (mMode != MODE_NONE && !wakeInKeyguard) {
+@@ -584,6 +596,31 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
+         Trace.endSection();
+     }
+ 
++    /** Runs wakeUp once the keyguard is no longer showing, or after a timeout. */
++    private void wakeWhenKeyguardGone(Runnable wakeUp) {
++        final boolean[] done = {false};
++        final KeyguardStateController.Callback[] callback = new KeyguardStateController.Callback[1];
++        final Runnable once = new Runnable() {
++            @Override
++            public void run() {
++                if (done[0]) return;
++                done[0] = true;
++                mKeyguardStateController.removeCallback(callback[0]);
++                mHandler.removeCallbacks(this);
++                mLogger.i("bio wakelock: keyguard gone (or timeout), waking up");
++                wakeUp.run();
++            }
++        };
++        callback[0] = new KeyguardStateController.Callback() {
++            @Override
++            public void onKeyguardShowingChanged() {
++                if (!mKeyguardStateController.isShowing()) mHandler.post(once);
++            }
++        };
++        mKeyguardStateController.addCallback(callback[0]);
++        mHandler.postDelayed(once, WAKE_AFTER_KEYGUARD_GONE_TIMEOUT_MS);
++    }
++
+     private void onModeChanged(
+             @WakeAndUnlockMode int mode,
+             BiometricUnlockSource biometricUnlockSource
+-- 
+2.53.0
+

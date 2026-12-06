@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hisense A10 (HNR667N) LineageOS SDK overlay -->
+<resources>
+    <!-- Keep LineageParts' handler and add the side-button handler. -->
+    <string-array name="config_deviceKeyHandlerLibs" translatable="false">
+        <item>/system_ext/priv-app/LineageParts/LineageParts.apk</item>
+        <item>/system/framework/hisense-eink-services.jar</item>
+    </string-array>
+    <string-array name="config_deviceKeyHandlerClasses" translatable="false">
+        <item>org.lineageos.lineageparts.gestures.KeyHandler</item>
+        <item>com.hisense.a10.eink.KeyHandler</item>
+    </string-array>
+</resources>

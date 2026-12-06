@@ -1,0 +1,7 @@
+# Hisense A10 (HNR667N): Qualcomm QSPA subsystem flags that the stock (QSSI)
+# system_ext sets in /system_ext/etc/qspa/qspa_default.rc. Qualcomm's ims.apk and
+# qcrilmsgtunnel.apk are ignored by PackageManager unless
+# ro.boot.vendor.qspa.modem=enabled ("overlay ignored due to required system property").
+on init
+    setprop ro.boot.vendor.qspa.modem "enabled"
+    setprop ro.boot.vendor.qspa.nav "enabled"
