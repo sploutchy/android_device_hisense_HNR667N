@@ -88,6 +88,8 @@ public final class EinkService extends SystemService {
     /** Our own panel must not count as the "app in front". */
     static final String PANEL_PACKAGE = "com.hisense.a10.einkpanel";
     private static final String BACK_SCREEN_ENABLE = "/sys/lt7911c/lt7911c_back_screen_enable";
+    // E-ink touch controller (fts_ts); the colour screen has its own (jadard, /sys/ctp1).
+    private static final String EINK_TOUCH_ENABLE = "/sys/ctp/ctp_func/tpenable";
 
     private static final int MODE_DEFAULT = 3;
     private static final int WARMTH_DEFAULT = 1;
@@ -329,10 +331,15 @@ public final class EinkService extends SystemService {
             mLastCold = -1;
             updateFrontLight();
             setNavForColourScreen(on);
+            // The e-ink keeps mirroring while the colour screen is active: ignore touches on it
+            // (accidental taps on the back of the phone).
+            if (on) writeNode(EINK_TOUCH_ENABLE, "0");
             mHandler.removeCallbacks(mDetachPoll);
             if (on) mHandler.postDelayed(mDetachPoll, DETACH_POLL_MS);
             Slog.i(TAG, "colour screen " + (on ? "active" : "off"));
         }
+        // Back on the e-ink (also after a detach, when the bridge may not answer): touch on.
+        if (!on) writeNode(EINK_TOUCH_ENABLE, "1");
     }
 
     // While the colour screen is active, check every 2 s that it is still attached

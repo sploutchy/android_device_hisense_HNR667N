@@ -5,4 +5,7 @@
          off - the panel keeps the lock image - until a fingerprint unlock has removed the
          keyguard, or while face unlock searches. Needs patches/frameworks_base/0001-*. -->
     <bool name="config_holdScreenOnForFaceAuth">true</bool>
+    <!-- Face not recognised during that hold: go straight to the PIN/pattern/password entry
+         instead of the lock screen (one fewer e-ink refresh and swipe). -->
+    <bool name="config_holdScreenOnFaceFailBouncer">true</bool>
 </resources>

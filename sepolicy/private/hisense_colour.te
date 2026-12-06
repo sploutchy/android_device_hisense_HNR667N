@@ -1,0 +1,3 @@
+# EinkService (system_server): switch the e-ink touch controller off while the colour screen is active.
+allow system_server sysfs_ctp_func:dir search;
+allow system_server sysfs_ctp_func:file rw_file_perms;
