@@ -15,10 +15,10 @@ phone's stock vendor and kernel (build 105).
 | Side button (click / double / long press, configurable), e-ink quick panel | ✅ Works |
 | Front light (warm/cold, brightness slider) | ✅ Works |
 | Touch, fingerprint, face unlock, both cameras, Wi-Fi, Bluetooth, audio, sensors | ✅ Works |
+| Fingerprint and face unlock straight from the lock image (no Android lock screen in between; PIN entry directly if the face isn't recognised) | ✅ Works |
 | Mobile data 5G/LTE, VoLTE calls | ✅ Works (tested on one European carrier) |
 | Colour back screen (A10 Ultra): switch e-ink ↔ colour (the e-ink is off meanwhile), back to the e-ink on lock | ✅ Works (the colour screen mirrors the e-ink layout, scaled down) |
 | Standby battery life (≈ 15 mA overnight with the lock-screen clock) | ✅ Works |
-| Unlocking with fingerprint or face straight from the lock image, without showing the Android lock screen first | 🧪 Needs more testing |
 | SMS, Wi-Fi calling, GPS, NFC, tethering, USB-C audio and USB OTG, Bluetooth audio | 🧪 Needs more testing |
 | Banking apps / Play Integrity | 🧪 Needs more testing (strong integrity is not expected with an unlocked bootloader) |
 | Loudspeaker volume during calls: the volume steps do not change the level | ❌ Doesn't work (vendor bug) |
