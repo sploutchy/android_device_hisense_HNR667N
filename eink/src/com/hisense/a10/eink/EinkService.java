@@ -90,6 +90,9 @@ public final class EinkService extends SystemService {
     private static final String BACK_SCREEN_ENABLE = "/sys/lt7911c/lt7911c_back_screen_enable";
     // E-ink touch controller (fts_ts); the colour screen has its own (jadard, /sys/ctp1).
     private static final String EINK_TOUCH_ENABLE = "/sys/ctp/ctp_func/tpenable";
+    // E-ink TCON sleep (as stock EpdManagerService while the colour screen is active): the panel
+    // goes blank and stops updating; the composer's frames for it fail harmlessly meanwhile.
+    private static final String EINK_TCON_SLEEP = "/sys/bus/i2c/devices/8-0006/sleep";
 
     private static final int MODE_DEFAULT = 3;
     private static final int WARMTH_DEFAULT = 1;
@@ -331,15 +334,23 @@ public final class EinkService extends SystemService {
             mLastCold = -1;
             updateFrontLight();
             setNavForColourScreen(on);
-            // The e-ink keeps mirroring while the colour screen is active: ignore touches on it
-            // (accidental taps on the back of the phone).
-            if (on) writeNode(EINK_TOUCH_ENABLE, "0");
+            // Colour screen active: e-ink off as stock - touch off (taps on the back of the
+            // phone) and the TCON asleep (blank, no updates).
+            if (on) {
+                writeNode(EINK_TOUCH_ENABLE, "0");
+                writeNode(EINK_TCON_SLEEP, "1");
+            }
             mHandler.removeCallbacks(mDetachPoll);
             if (on) mHandler.postDelayed(mDetachPoll, DETACH_POLL_MS);
             Slog.i(TAG, "colour screen " + (on ? "active" : "off"));
         }
-        // Back on the e-ink (also after a detach, when the bridge may not answer): touch on.
-        if (!on) writeNode(EINK_TOUCH_ENABLE, "1");
+        // Back on the e-ink (also after a detach, when the bridge may not answer): TCON awake,
+        // touch on.
+        if (!on) {
+            writeNode(EINK_TCON_SLEEP, "0");
+            writeNode(EINK_TOUCH_ENABLE, "1");
+            if (mLockScreen != null) mLockScreen.redrawSoon();
+        }
     }
 
     // While the colour screen is active, check every 2 s that it is still attached

@@ -16,7 +16,7 @@ phone's stock vendor and kernel (build 105).
 | Front light (warm/cold, brightness slider) | ✅ Works |
 | Touch, fingerprint, face unlock, both cameras, Wi-Fi, Bluetooth, audio, sensors | ✅ Works |
 | Mobile data 5G/LTE, VoLTE calls | ✅ Works (tested on one European carrier) |
-| Colour back screen (A10 Ultra): switch e-ink ↔ colour, mirroring | ✅ Works (the e-ink keeps mirroring while the colour screen is active; touch on the e-ink is off) |
+| Colour back screen (A10 Ultra): switch e-ink ↔ colour (the e-ink is off meanwhile), back to the e-ink on lock | ✅ Works (the colour screen mirrors the e-ink layout, scaled down) |
 | Standby battery life (≈ 15 mA overnight with the lock-screen clock) | ✅ Works |
 | Unlocking with fingerprint or face straight from the lock image, without showing the Android lock screen first | 🧪 Needs more testing |
 | SMS, Wi-Fi calling, GPS, NFC, tethering, USB-C audio and USB OTG, Bluetooth audio | 🧪 Needs more testing |

@@ -184,6 +184,18 @@ final class LockScreen {
         }
     }
 
+    /**
+     * The e-ink TCON was just woken (colour screen switched off, e.g. by locking): commit the
+     * lock image again once the panel is ready, in case it was drawn while the TCON slept.
+     */
+    void redrawSoon() {
+        mHandler.postDelayed(() -> {
+            if (!mScreenOff) return;
+            mLastKey = null;
+            update(true);
+        }, 1000);
+    }
+
     private void cancelTick() {
         if (mTickScheduled) {
             mAlarmManager.cancel(mTick);
