@@ -221,6 +221,7 @@ PRODUCT_PACKAGES += \
     SettingsResCommon_HNR667N \
     TelecommResCommon_HNR667N \
     TelephonyResCommon_HNR667N \
+    UwbResCommon_HNR667N \
     WifiResCommon_HNR667N
 
 # Optional Google apps (MindTheGapps, vendor/gapps, not part of this repo): only with

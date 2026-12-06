@@ -6,6 +6,8 @@ android_app {
     name: "EinkPanel",
     srcs: ["src/**/*.java"],
     resource_dirs: ["res"],
+    // BrightnessUtils: the same slider curve as Android's brightness slider
+    static_libs: ["SettingsLibDisplayUtils"],
     platform_apis: true,
     certificate: "platform",
     privileged: true,

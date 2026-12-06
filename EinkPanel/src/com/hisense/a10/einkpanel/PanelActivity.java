@@ -23,6 +23,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.BrightnessInfo;
+import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -34,6 +36,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+
+import com.android.settingslib.display.BrightnessUtils;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -89,17 +93,35 @@ public final class PanelActivity extends Activity {
         // Front light
         root.addView(label("Front light"));
         LinearLayout lightRow = row();
+        // Same scale and API as Android's brightness slider (SystemUI BrightnessController):
+        // perceptual (gamma) slider position, float brightness through DisplayManager. The
+        // front light follows the display brightness (EinkService).
         SeekBar brightness = new SeekBar(this);
-        brightness.setMax(255);
-        brightness.setProgress(Settings.System.getInt(mResolver,
-                Settings.System.SCREEN_BRIGHTNESS, 100));
+        brightness.setMax(BrightnessUtils.GAMMA_SPACE_MAX);
+        BrightnessInfo info = getDisplay().getBrightnessInfo();
+        final float minBrightness = info != null ? info.brightnessMinimum : 0f;
+        final float maxBrightness = info != null ? info.brightnessMaximum : 1f;
+        final DisplayManager dm = getSystemService(DisplayManager.class);
+        if (info != null) {
+            brightness.setProgress(BrightnessUtils.convertLinearToGammaFloat(
+                    info.brightness, minBrightness, maxBrightness));
+        }
         brightness.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            private float toLinear(int progress) {
+                return BrightnessUtils.convertGammaToLinearFloat(progress, minBrightness,
+                        maxBrightness);
+            }
+
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) dm.setTemporaryBrightness(getDisplayId(), toLinear(progress));
+            }
+
             @Override
             public void onStopTrackingTouch(SeekBar bar) {
                 Settings.System.putInt(mResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
                         Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                Settings.System.putInt(mResolver, Settings.System.SCREEN_BRIGHTNESS,
-                        Math.max(1, bar.getProgress()));
+                dm.setBrightness(getDisplayId(), toLinear(bar.getProgress()));
                 Settings.System.putInt(mResolver, KEY_LIGHT_OFF, 0);
                 refreshState();
             }

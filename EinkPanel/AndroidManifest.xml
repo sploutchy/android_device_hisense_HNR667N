@@ -3,6 +3,8 @@
     package="com.hisense.a10.einkpanel">
 
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- DisplayManager.setBrightness/setTemporaryBrightness (signature: platform-signed app) -->
+    <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <!-- Own lock-screen picture = Android's lock screen wallpaper (see LockScreenActivity). -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />

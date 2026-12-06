@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Source version of the stock overlay UwbResCommon_Sys (Hisense A10 build 105), values unchanged.
+     Among them uwb_disabled_until_first_toggle=true: UWB stays off after boot until the user switches
+     it on, as on stock (without it the UWB service tries to enable the chip at every boot and posts an
+     "error enabling UWB" bug-report notification). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.android.uwb.resources.overlay.common">
+    <overlay android:targetPackage="com.android.uwb.resources"
+             android:targetName="UwbCustomization"
+             android:isStatic="true" />
+</manifest>

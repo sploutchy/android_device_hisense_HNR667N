@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the stock overlay by tools/overlay-to-source.py; values unchanged. -->
+<resources>
+    <string-array name="technology_preference_list" translatable="false">
+        <item>UWB</item>
+        <item>CS</item>
+        <item>RTT</item>
+        <item>RSSI</item>
+    </string-array>
+    <bool name="ccc_supported_sync_codes_little_endian">true</bool>
+    <bool name="fira_supported_extension_ccc">true</bool>
+    <bool name="is_multicast_list_update_ntf_v2_supported">true</bool>
+    <bool name="is_multicast_list_update_rsp_v2_supported">true</bool>
+    <bool name="persistent_cache_use_for_country_code_enabled">true</bool>
+    <bool name="uwb_disabled_until_first_toggle">true</bool>
+    <integer name="rtt_ranging_request_delay">0</integer>
+</resources>
