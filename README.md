@@ -32,7 +32,8 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | GPS | 🧪 Needs more testing |
 | Bluetooth | ✅ Works |
 | Bluetooth address same as stock | ❌ Doesn't work (a generated address is used) |
-| Bluetooth tethering, aptX | 🧪 Needs more testing |
+| Bluetooth tethering | ✅ Works |
+| aptX | 🧪 Needs more testing |
 | Cameras: front and rear, flash | ✅ Works |
 | Video recording: front and rear | ✅ Works |
 | Hardware video codecs (H.264, H.265/HEVC, VP9; same list as stock) | ✅ Works |
