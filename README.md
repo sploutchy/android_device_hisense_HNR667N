@@ -28,7 +28,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Wi-Fi, Wi-Fi hotspot | ✅ Works |
 | Wi-Fi MAC address same as stock | ✅ Works |
 | USB file transfer (MTP) | ✅ Works |
-| USB tethering | 🧪 Needs more testing |
+| USB tethering | ✅ Works |
 | GPS | 🧪 Needs more testing |
 | Bluetooth | ✅ Works |
 | Bluetooth address same as stock | ❌ Doesn't work (a generated address is used) |
