@@ -30,7 +30,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Wi-Fi MAC address same as stock | ✅ Works |
 | USB file transfer (MTP) | ✅ Works |
 | USB tethering | ✅ Works |
-| GPS | 🧪 Needs more testing |
+| GPS | ✅ Works |
 | Bluetooth | ✅ Works |
 | Bluetooth address same as stock | ✅ Works |
 | Bluetooth tethering | ✅ Works |
