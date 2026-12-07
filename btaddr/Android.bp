@@ -1,0 +1,7 @@
+// Hisense A10 (HNR667N): Bluetooth address as on stock (see hnr667n-btaddr.sh).
+sh_binary {
+    name: "hnr667n-btaddr",
+    src: "hnr667n-btaddr.sh",
+    filename: "hnr667n-btaddr.sh",
+    system_ext_specific: true,
+}

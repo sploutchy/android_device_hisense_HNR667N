@@ -1,0 +1,11 @@
+# Hisense A10 (HNR667N): Bluetooth address as on stock (see hnr667n-btaddr.sh).
+# The Wi-Fi driver reads its MAC from the same file (qca_cld3_qca6750.ko, wlan/qca_cld/qca6750/wlan_mac.bin).
+on post-fs-data
+    mkdir /data/misc/hnr667n 0700 root root
+    copy /mnt/vendor/persist/qca6750/wlan_mac.bin /data/misc/hnr667n/wlan_mac.bin
+    exec - root root -- /system_ext/bin/hnr667n-btaddr.sh
+    rm /data/misc/hnr667n/wlan_mac.bin
+
+# Read by the Qualcomm Bluetooth HAL each time Bluetooth is switched on.
+on property:persist.sys.bt.addr=*
+    setprop persist.vendor.service.bdroid.bdaddr ${persist.sys.bt.addr}

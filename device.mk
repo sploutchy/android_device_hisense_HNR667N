@@ -95,6 +95,13 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/rootdir/init.hnr667n.kdebuginfo.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.hnr667n.kdebuginfo.rc
 
+# Bluetooth address as on stock: derived from the Wi-Fi MAC on the persist partition
+# (a DSU / factory reset has no factory Bluetooth property on /data). See btaddr/.
+PRODUCT_PACKAGES += \
+    hnr667n-btaddr
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/btaddr/init.hnr667n.btaddr.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.hnr667n.btaddr.rc
+
 # Side button: scan 510 -> KEYCODE_MACRO_1 (handled by com.hisense.a10.eink.KeyHandler)
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/keylayout/gpio-keys.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/gpio-keys.kl
@@ -139,7 +146,8 @@ PRODUCT_SYSTEM_PROPERTIES += \
     persist.nfc.secure_nfc=true
 
 # Bluetooth profiles as stock (incl. tethering PAN, SIM access, PBAP SIM, MAP, HID host).
-# Not taken: LE audio offload / aptX voice (stock uses Qualcomm's BT stack, we run AOSP's).
+# aptX voice (super-wideband calls) as stock: AOSP's stack reads both props (bta_ag_swb_aptx.cc).
+# Not taken: LE audio offload.
 PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.device.class_of_device=90,2,12 \
     bluetooth.profile.a2dp.source.enabled=true \
@@ -156,6 +164,8 @@ PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.profile.pan.panu.enabled=true \
     bluetooth.profile.pbap.server.enabled=true \
     bluetooth.profile.pbap.sim.enabled=true \
+    bluetooth.hfp.codec_aptx_voice.enabled=true \
+    bluetooth.hfp.swb.aptx.power_management.enabled=true \
     bluetooth.profile.sap.server.enabled=true
 
 # More stock system-side settings (compared with the stock build 105).

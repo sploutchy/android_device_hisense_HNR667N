@@ -1,0 +1,13 @@
+# Bluetooth address as on stock (btaddr/hnr667n-btaddr.sh): reads the Wi-Fi MAC file that init
+# copied to /data/misc/hnr667n and sets persist.sys.bt.addr.
+type hisense_btaddr, domain, coredomain;
+type hisense_btaddr_exec, system_file_type, exec_type, file_type;
+type hisense_btaddr_data_file, file_type, data_file_type, core_data_file_type;
+init_daemon_domain(hisense_btaddr)
+
+allow hisense_btaddr shell_exec:file rx_file_perms;
+allow hisense_btaddr toolbox_exec:file rx_file_perms;
+allow hisense_btaddr system_data_file:dir search;
+allow hisense_btaddr hisense_btaddr_data_file:dir search;
+allow hisense_btaddr hisense_btaddr_data_file:file r_file_perms;
+set_prop(hisense_btaddr, system_factory_prop)
