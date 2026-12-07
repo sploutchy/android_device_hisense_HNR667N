@@ -24,7 +24,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | FM radio | — |
 | Phone calls (VoLTE) and mobile data 5G/LTE | ✅ Works (tested on one European carrier) |
 | SMS / MMS | 🧪 Needs more testing |
-| Emergency calls (with and without SIM) | 🧪 Needs more testing |
+| Emergency calls (with and without SIM) | ✅ Works (dialer and emergency numbers checked; no real call placed) |
 | Encryption (file-based with metadata encryption, as stock) | ✅ Works |
 | Wi-Fi, Wi-Fi hotspot | ✅ Works |
 | Wi-Fi MAC address same as stock | ✅ Works |
