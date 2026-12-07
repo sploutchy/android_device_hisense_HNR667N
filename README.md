@@ -17,7 +17,8 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Requirement | Status |
 |---|---|
 | Audio: media playback, earpiece and loudspeaker | ✅ Works (loudspeaker call volume: see deviations) |
-| Audio outputs: USB-C headphones, Bluetooth audio | 🧪 Needs more testing |
+| Bluetooth audio (headphones) | ✅ Works |
+| USB-C headphones, Bluetooth headset in calls | 🧪 Needs more testing |
 | Audio extras: echo cancellation, second microphone | 🧪 Needs more testing |
 | FM radio | — |
 | Phone calls (VoLTE) and mobile data 5G/LTE | ✅ Works (tested on one European carrier) |
