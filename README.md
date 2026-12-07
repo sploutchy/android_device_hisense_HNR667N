@@ -38,7 +38,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Display: e-ink at stock resolution | ✅ Works |
 | Display density same as stock | ✅ Works |
 | Colour back screen (A10 Ultra, USB-C display) | ✅ Works (mirror of the e-ink, see deviations) |
-| NFC | ✅ Works (on); 🧪 reading cards/payments needs more testing |
+| NFC (reading cards) | ✅ Works |
 | Fingerprint, face unlock (straight from the lock image) | ✅ Works |
 | IR blaster, SD card | — |
 | Accelerometer, proximity, light sensor | ✅ Works |
