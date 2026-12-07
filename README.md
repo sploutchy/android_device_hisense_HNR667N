@@ -19,11 +19,11 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Audio: media playback, earpiece and loudspeaker | ✅ Works (loudspeaker call volume: see deviations) |
 | Bluetooth audio (headphones) | ✅ Works |
 | Bluetooth headset in calls | ✅ Works |
-| USB-C headphones | 🧪 Needs more testing |
-| Audio extras: echo cancellation, second microphone | 🧪 Needs more testing |
+| USB-C headphones | ✅ Works |
+| Audio extras: echo cancellation, second microphone | ✅ Works (no echo in loudspeaker calls) |
 | FM radio | — |
 | Phone calls (VoLTE) and mobile data 5G/LTE | ✅ Works (tested on one European carrier) |
-| SMS / MMS | 🧪 Needs more testing |
+| SMS / MMS | ✅ SMS works; MMS needs more testing |
 | Emergency calls (with and without SIM) | ✅ Works (dialer and emergency numbers checked; no real call placed) |
 | Encryption (file-based with metadata encryption, as stock) | ✅ Works |
 | Wi-Fi, Wi-Fi hotspot | ✅ Works |
