@@ -23,25 +23,27 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Phone calls (VoLTE) and mobile data 5G/LTE | ✅ Works (tested on one European carrier) |
 | SMS / MMS | 🧪 Needs more testing |
 | Emergency calls (with and without SIM) | 🧪 Needs more testing |
-| Encryption (file-based, as stock) | 🧪 Needs more testing |
+| Encryption (file-based with metadata encryption, as stock) | ✅ Works |
 | Wi-Fi, Wi-Fi hotspot | ✅ Works |
-| Wi-Fi MAC address same as stock | 🧪 Needs more testing |
+| Wi-Fi MAC address same as stock | ✅ Works |
 | USB file transfer (MTP) | ✅ Works |
 | USB tethering | 🧪 Needs more testing |
 | GPS | 🧪 Needs more testing |
 | Bluetooth | ✅ Works |
-| Bluetooth MAC address same as stock, Bluetooth tethering, aptX | 🧪 Needs more testing |
+| Bluetooth address same as stock | ❌ Doesn't work (a generated address is used) |
+| Bluetooth tethering, aptX | 🧪 Needs more testing |
 | Cameras: front and rear, flash | ✅ Works |
 | Video recording: front and rear | ✅ Works |
-| Hardware video codecs | 🧪 Needs more testing |
+| Hardware video codecs (H.264, H.265/HEVC, VP9; same list as stock) | ✅ Works |
 | Display: e-ink at stock resolution | ✅ Works |
-| Display density same as stock | 🧪 Needs more testing |
+| Display density same as stock | ✅ Works |
 | Colour back screen (A10 Ultra, USB-C display) | ✅ Works (mirror of the e-ink, see deviations) |
 | NFC | ✅ Works (on); 🧪 reading cards/payments needs more testing |
 | Fingerprint, face unlock (straight from the lock image) | ✅ Works |
 | IR blaster, SD card | — |
 | Accelerometer, proximity, light sensor | ✅ Works |
-| Gyroscope, compass and other sensors | 🧪 Needs more testing |
+| Compass, step counter, motion sensors (same sensor list as stock) | ✅ Works |
+| Gyroscope, barometer | — (the phone's sensor hub reports none) |
 | Battery drain (≈ 15 mA overnight with the lock-screen clock) | ✅ Works |
 
 ### Software
