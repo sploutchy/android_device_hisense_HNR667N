@@ -31,7 +31,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | USB tethering | ✅ Works |
 | GPS | 🧪 Needs more testing |
 | Bluetooth | ✅ Works |
-| Bluetooth address same as stock | ❌ Doesn't work (a generated address is used) |
+| Bluetooth address same as stock | ✅ Works |
 | Bluetooth tethering | ✅ Works |
 | aptX | 🧪 Needs more testing |
 | Cameras: front and rear, flash | ✅ Works |
