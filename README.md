@@ -8,22 +8,68 @@ phone's stock vendor and kernel (build 105).
 
 ## Status
 
+Grouped like the [LineageOS device support requirements](https://github.com/LineageOS/charter/blob/main/device-support-requirements.md)
+(the checklist official LineageOS devices must pass). ✅ works · 🧪 needs more testing · ❌ doesn't work ·
+— not on this phone.
+
+### Hardware
+
+| Requirement | Status |
+|---|---|
+| Audio: media playback, earpiece and loudspeaker | ✅ Works (loudspeaker call volume: see deviations) |
+| Audio outputs: USB-C headphones, Bluetooth audio | 🧪 Needs more testing |
+| Audio extras: echo cancellation, second microphone | 🧪 Needs more testing |
+| FM radio | — |
+| Phone calls (VoLTE) and mobile data 5G/LTE | ✅ Works (tested on one European carrier) |
+| SMS / MMS | 🧪 Needs more testing |
+| Emergency calls (with and without SIM) | 🧪 Needs more testing |
+| Encryption (file-based, as stock) | 🧪 Needs more testing |
+| Wi-Fi, Wi-Fi hotspot | ✅ Works |
+| Wi-Fi MAC address same as stock | 🧪 Needs more testing |
+| USB file transfer (MTP) | ✅ Works |
+| USB tethering | 🧪 Needs more testing |
+| GPS | 🧪 Needs more testing |
+| Bluetooth | ✅ Works |
+| Bluetooth MAC address same as stock, Bluetooth tethering, aptX | 🧪 Needs more testing |
+| Cameras: front and rear, flash | ✅ Works |
+| Video recording: front and rear | ✅ Works |
+| Hardware video codecs | 🧪 Needs more testing |
+| Display: e-ink at stock resolution | ✅ Works |
+| Display density same as stock | 🧪 Needs more testing |
+| Colour back screen (A10 Ultra, USB-C display) | ✅ Works (mirror of the e-ink, see deviations) |
+| NFC | ✅ Works (on); 🧪 reading cards/payments needs more testing |
+| Fingerprint, face unlock (straight from the lock image) | ✅ Works |
+| IR blaster, SD card | — |
+| Accelerometer, proximity, light sensor | ✅ Works |
+| Gyroscope, compass and other sensors | 🧪 Needs more testing |
+| Battery drain (≈ 15 mA overnight with the lock-screen clock) | ✅ Works |
+
+### Software
+
+| Requirement | Status |
+|---|---|
+| `userdebug` build, SELinux enforcing, no root (su) shipped, Play Integrity not altered | ✅ |
+| Updates through the LineageOS Updater, LineageOS Recovery | ❌ Not yet: beta releases are for DSU only |
+| Kernel built from source | ❌ Stock kernel (Hisense has not released the source yet) |
+| Stability (no reboots, freezes or stuck screen) | 🧪 Needs more testing |
+
+### Device features (e-ink)
+
 | Feature | Status |
 |---|---|
-| E-ink display: refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
+| E-ink refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
 | E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works |
 | Side button (click / double / long press, configurable), e-ink quick panel | ✅ Works |
 | Front light (warm/cold, brightness slider) | ✅ Works |
-| Touch, fingerprint, face unlock, both cameras, Wi-Fi, Bluetooth, audio, sensors | ✅ Works |
-| Fingerprint and face unlock straight from the lock image (no Android lock screen in between; PIN entry directly if the face isn't recognised) | ✅ Works |
-| Mobile data 5G/LTE, VoLTE calls | ✅ Works (tested on one European carrier) |
-| Colour back screen (A10 Ultra): switch e-ink ↔ colour (the e-ink is off meanwhile), back to the e-ink on lock | ✅ Works (the colour screen mirrors the e-ink layout, scaled down) |
-| Standby battery life (≈ 15 mA overnight with the lock-screen clock) | ✅ Works |
-| SMS, Wi-Fi calling, GPS, NFC, tethering, USB-C audio and USB OTG, Bluetooth audio | 🧪 Needs more testing |
-| Banking apps / Play Integrity | 🧪 Needs more testing (strong integrity is not expected with an unlocked bootloader) |
-| Loudspeaker volume during calls: the volume steps do not change the level | ❌ Doesn't work (vendor bug) |
-| Colour screen staying lit while the phone is locked (stock option) | ❌ Not available |
-| eSIM | ❌ Not supported (the phone's firmware offers none, same as stock) |
+
+### Deviations from stock
+
+- **Loudspeaker volume during calls:** the volume steps do not change the level. Same on stock (vendor bug);
+  the earpiece volume works.
+- **eSIM:** not supported (the phone's firmware offers none, same as stock).
+- **Colour back screen:** shows the e-ink layout scaled down instead of its own home screen, and turns off when
+  the phone is locked (stock can keep it lit). The e-ink is off while the colour screen is active, as on stock.
+- **Always-on display** is replaced by the e-ink lock screen (a still image, like stock).
 
 ## Downloads
 
