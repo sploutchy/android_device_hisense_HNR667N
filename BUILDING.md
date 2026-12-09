@@ -24,6 +24,9 @@ own stock image are listed in `vendor/` (file list only in git; blobs via `extra
 | VoLTE / VT / WFC capable device | `overlay/` (framework) | otherwise telephony disables IMS |
 | IMS (`ims.apk`, `qcrilmsgtunnel`, `QtiTelephonyService`, libs, privapp xml), carrier/telephony RROs | `vendor/hisense/HNR667N` | VoLTE, carrier configs, call audio (IQcRilAudio) |
 | ims-ext-common, qti-telephony-* | LineageOS source (`vendor/codeaurora/telephony`) | IMS helper libraries |
+| No LineageOS Updater (`hnr667n-no-updater`) | `no-updater/` | the Updater installs OTAs into the empty slot b, which doesn't boot; its own module so the Updater can't come back by accident |
+| Incoming SMS (`QcrilUiReady`) | `QcrilUiReady/` | the vendor qcril holds back incoming SMS until the system reports "ATEL UI ready", which stock's QTI framework sends and AOSP doesn't |
+| Emergency dialer colours | `overlay/packages/services/Telephony` | readable "Emergency information" card in the dark theme |
 | Debug only (`WITH_ADB_INSECURE=true`) | `device.mk`, `overlay-debug/` | no setup wizard, gesture navigation default |
 
 ### Settings used by the service (adb: `settings put system <key> <value>`)
@@ -31,7 +34,8 @@ own stock image are listed in `vendor/` (file list only in git; blobs via `extra
 `hisense_eink_mode` (1/3/6/9) · `hisense_eink_app_modes` (pkg:mode,…) · `hisense_eink_app_enhance` (pkg,…) ·
 `hisense_light_warmth` (1–36) · `hisense_light_off` (0/1) · `hisense_eink_clear` (any new value) ·
 `hisense_back_screen` (0/1, colour screen active) · `hisense_key_click|double|long` (action) · `hisense_key_app`.
-Log: `adb logcat -s HisenseEink HisenseEinkKey`.
+The settings are device-wide: the service, the panel and the side button always use those of the device owner
+(user 0), also when another user is in front. Log: `adb logcat -s HisenseEink HisenseEinkKey`.
 
 ## Build
 
@@ -43,13 +47,17 @@ tree before each build:
 rsync -a --delete --exclude vendor <this repo>/ ~/android/lineage/device/hisense/HNR667N/
 rsync -a --delete <this repo>/vendor/ ~/android/lineage/vendor/hisense/HNR667N/
 python3 ~/android/lineage/vendor/hisense/HNR667N/extract-files.py <extracted stock partitions>
-# framework patches (once per repo sync); each one is off unless the device overlay enables it:
+# patches (once per repo sync; re-apply when a patch here changes). The framework and Settings
+# patches are off unless the device overlay enables them; the Aperture one only acts while
+# hisense_back_screen = 1:
 #   frameworks/av     video recording (UBWC flag on input surfaces)
 #   frameworks/base   biometric unlock from the e-ink lock image without a keyguard frame
 #   packages/apps/Settings  face enrolment preview rendered by the face HAL
+#   packages/apps/Aperture  camera preview flipped on the colour screen, like the stock camera
 git -C ~/android/lineage/frameworks/av am <this repo>/patches/frameworks_av/*.patch
 git -C ~/android/lineage/frameworks/base am <this repo>/patches/frameworks_base/*.patch
 git -C ~/android/lineage/packages/apps/Settings am <this repo>/patches/packages_apps_Settings/*.patch
+git -C ~/android/lineage/packages/apps/Aperture am <this repo>/patches/packages_apps_Aperture/*.patch
 cd ~/android/lineage && source build/envsetup.sh
 export WITH_ADB_INSECURE=true      # debug builds for DSU testing only
 lunch lineage_HNR667N-bp4a-userdebug

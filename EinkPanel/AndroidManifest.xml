@@ -9,6 +9,9 @@
     <!-- Own lock-screen picture = Android's lock screen wallpaper (see LockScreenActivity). -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL" />
+    <!-- The hisense_* settings are device-wide, stored for user 0 (see DeviceSettings) also
+         when another user is in front (signature permission: platform-signed app). -->
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     <application
         android:label="@string/app_name"

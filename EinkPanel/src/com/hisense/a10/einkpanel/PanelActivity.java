@@ -122,14 +122,14 @@ public final class PanelActivity extends Activity {
                 Settings.System.putInt(mResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
                         Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
                 dm.setBrightness(getDisplayId(), toLinear(bar.getProgress()));
-                Settings.System.putInt(mResolver, KEY_LIGHT_OFF, 0);
+                DeviceSettings.putInt(mResolver, KEY_LIGHT_OFF, 0);
                 refreshState();
             }
         });
         lightRow.addView(brightness, weighted());
         mOffButton = button("Off", v -> {
-            boolean off = Settings.System.getInt(mResolver, KEY_LIGHT_OFF, 0) != 0;
-            Settings.System.putInt(mResolver, KEY_LIGHT_OFF, off ? 0 : 1);
+            boolean off = DeviceSettings.getInt(mResolver, KEY_LIGHT_OFF, 0) != 0;
+            DeviceSettings.putInt(mResolver, KEY_LIGHT_OFF, off ? 0 : 1);
             refreshState();
         });
         mOffButton.setMinWidth(dp(84));
@@ -141,11 +141,11 @@ public final class PanelActivity extends Activity {
         root.addView(label("Colour temperature (cold → warm)"));
         SeekBar warmth = new SeekBar(this);
         warmth.setMax(35);
-        warmth.setProgress(Settings.System.getInt(mResolver, KEY_WARMTH, 1) - 1);
+        warmth.setProgress(DeviceSettings.getInt(mResolver, KEY_WARMTH, 1) - 1);
         warmth.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
             public void onStopTrackingTouch(SeekBar bar) {
-                Settings.System.putInt(mResolver, KEY_WARMTH, bar.getProgress() + 1);
+                DeviceSettings.putInt(mResolver, KEY_WARMTH, bar.getProgress() + 1);
             }
         });
         root.addView(warmth);
@@ -179,12 +179,13 @@ public final class PanelActivity extends Activity {
         // Refresh screen / settings
         LinearLayout bottom = row();
         bottom.addView(button("Refresh screen", v -> {
-            Settings.System.putLong(mResolver, KEY_CLEAR, System.currentTimeMillis());
+            DeviceSettings.putString(mResolver, KEY_CLEAR,
+                    Long.toString(System.currentTimeMillis()));
             finish();
         }), weighted());
         mColourButton = button("Colour screen", v -> {
-            boolean on = Settings.System.getInt(mResolver, KEY_BACK_SCREEN, 0) != 0;
-            Settings.System.putInt(mResolver, KEY_BACK_SCREEN, on ? 0 : 1);
+            boolean on = DeviceSettings.getInt(mResolver, KEY_BACK_SCREEN, 0) != 0;
+            DeviceSettings.putInt(mResolver, KEY_BACK_SCREEN, on ? 0 : 1);
             finish();
         });
         bottom.addView(mColourButton, weighted());
@@ -282,7 +283,7 @@ public final class PanelActivity extends Activity {
 
     private Map<String, Integer> readAppModes() {
         Map<String, Integer> map = new LinkedHashMap<>();
-        String raw = Settings.System.getString(mResolver, KEY_APP_MODES);
+        String raw = DeviceSettings.getString(mResolver, KEY_APP_MODES);
         if (raw == null) return map;
         for (String entry : raw.split(",")) {
             int colon = entry.lastIndexOf(':');
@@ -301,12 +302,12 @@ public final class PanelActivity extends Activity {
             Integer m = readAppModes().get(mPackage);
             if (m != null) return m;
         }
-        return Settings.System.getInt(mResolver, KEY_MODE, 3);
+        return DeviceSettings.getInt(mResolver, KEY_MODE, 3);
     }
 
     private void setMode(int mode) {
         if (mPackage == null) {
-            Settings.System.putInt(mResolver, KEY_MODE, mode);
+            DeviceSettings.putInt(mResolver, KEY_MODE, mode);
             return;
         }
         Map<String, Integer> map = readAppModes();
@@ -316,31 +317,31 @@ public final class PanelActivity extends Activity {
             if (sb.length() > 0) sb.append(',');
             sb.append(e.getKey()).append(':').append(e.getValue());
         }
-        Settings.System.putString(mResolver, KEY_APP_MODES, sb.toString());
+        DeviceSettings.putString(mResolver, KEY_APP_MODES, sb.toString());
     }
 
     private boolean isEnhanced() {
-        String raw = Settings.System.getString(mResolver, KEY_APP_ENHANCE);
+        String raw = DeviceSettings.getString(mResolver, KEY_APP_ENHANCE);
         if (raw == null || mPackage == null) return false;
         for (String p : raw.split(",")) if (mPackage.equals(p.trim())) return true;
         return false;
     }
 
     private void toggleEnhance() {
-        String raw = Settings.System.getString(mResolver, KEY_APP_ENHANCE);
+        String raw = DeviceSettings.getString(mResolver, KEY_APP_ENHANCE);
         java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
         if (raw != null) for (String p : raw.split(",")) if (!p.trim().isEmpty()) set.add(p.trim());
         if (!set.remove(mPackage)) set.add(mPackage);
-        Settings.System.putString(mResolver, KEY_APP_ENHANCE, String.join(",", set));
+        DeviceSettings.putString(mResolver, KEY_APP_ENHANCE, String.join(",", set));
     }
 
     private void refreshState() {
         int mode = currentMode();
         for (int i = 0; i < MODES.length; i++) style(mModeButtons[i], MODES[i] == mode);
-        style(mOffButton, Settings.System.getInt(mResolver, KEY_LIGHT_OFF, 0) != 0);
+        style(mOffButton, DeviceSettings.getInt(mResolver, KEY_LIGHT_OFF, 0) != 0);
         if (mEnhanceButton != null) style(mEnhanceButton, isEnhanced());
         if (mColourButton != null) {
-            style(mColourButton, Settings.System.getInt(mResolver, KEY_BACK_SCREEN, 0) != 0);
+            style(mColourButton, DeviceSettings.getInt(mResolver, KEY_BACK_SCREEN, 0) != 0);
         }
     }
 

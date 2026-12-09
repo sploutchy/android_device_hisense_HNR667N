@@ -1,0 +1,1 @@
+LineageOS Updater left out on purpose (device/hisense/HNR667N/no-updater): it would install updates into the empty slot b, which does not boot on the Hisense A10 (HNR667N).

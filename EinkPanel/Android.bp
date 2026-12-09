@@ -13,10 +13,6 @@ android_app {
     privileged: true,
     system_ext_specific: true,
     required: ["privapp_whitelist_com.hisense.a10.einkpanel"],
-    // LineageOS's Updater installs A/B OTAs into the inactive slot b, which is empty
-    // on this phone (firmware included): booting it would brick the device. Leave
-    // the Updater out entirely; updates are flashed to slot a.
-    overrides: ["Updater"],
 }
 
 prebuilt_etc {

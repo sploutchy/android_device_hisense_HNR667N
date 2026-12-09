@@ -18,7 +18,9 @@ def stock_path(rel):
     return os.path.join(src_root, rel)
 
 missing = 0
-for line in open(os.path.join(here, "proprietary-files.txt")):
+with open(os.path.join(here, "proprietary-files.txt")) as f:
+    lines = f.readlines()
+for line in lines:
     rel = line.split("#")[0].strip()
     if not rel:
         continue

@@ -40,7 +40,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Hardware video codecs (H.264, H.265/HEVC, VP9; same list as stock) | ✅ Works |
 | Display: e-ink at stock resolution | ✅ Works |
 | Display density same as stock | ✅ Works |
-| Colour back screen (A10 Ultra, USB-C display) | ✅ Works (mirror of the e-ink, see deviations) |
+| Colour back screen (A10 Ultra, USB-C display) | ✅ Works (mirror of the e-ink, see deviations; camera preview flipped like stock) |
 | NFC (reading cards) | ✅ Works |
 | Fingerprint, face unlock (straight from the lock image) | ✅ Works |
 | IR blaster, SD card | — |
@@ -63,7 +63,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Feature | Status |
 |---|---|
 | E-ink refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
-| E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works |
+| E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
 | Side button (click / double / long press, configurable), e-ink quick panel | ✅ Works |
 | Front light (warm/cold, brightness slider) | ✅ Works |
 

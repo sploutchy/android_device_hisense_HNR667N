@@ -328,30 +328,63 @@ public final class EinkService extends SystemService {
                     UserHandle.USER_SYSTEM);
             return;
         }
-        if (writeNode(BACK_SCREEN_ENABLE, on ? "1" : "0")) {
-            mColourActive = on;
-            mLastWarm = -1;
-            mLastCold = -1;
-            updateFrontLight();
-            setNavForColourScreen(on);
-            // Colour screen active: e-ink off as stock - touch off (taps on the back of the
-            // phone) and the TCON asleep (blank, no updates).
-            if (on) {
-                writeNode(EINK_TOUCH_ENABLE, "0");
-                writeNode(EINK_TCON_SLEEP, "1");
-            }
-            mHandler.removeCallbacks(mDetachPoll);
-            if (on) mHandler.postDelayed(mDetachPoll, DETACH_POLL_MS);
-            Slog.i(TAG, "colour screen " + (on ? "active" : "off"));
+        if (!writeNode(BACK_SCREEN_ENABLE, on ? "1" : "0") && on) {
+            // Leave the setting at 0 so the next toggle tries again (an unchanged setting
+            // would not notify the observer, and the toggle would be stuck).
+            Slog.w(TAG, "colour screen bridge did not answer, staying on e-ink");
+            Settings.System.putIntForUser(getContext().getContentResolver(), KEY_BACK_SCREEN, 0,
+                    UserHandle.USER_SYSTEM);
+            return;
         }
+        // Switching off goes on even when the bridge did not answer (e.g. after a detach).
+        boolean changed = mColourActive != on;
+        mColourActive = on;
+        mLastWarm = -1;
+        mLastCold = -1;
+        updateFrontLight();
+        if (changed) setNavForColourScreen(on);
+        // Colour screen active: e-ink off as stock - touch off (taps on the back of the
+        // phone) and the TCON asleep (blank, no updates).
+        // The TCON sleeps a moment later: when switching from the side-button panel, an
+        // immediate sleep froze the panel mid-transition instead of blanking it.
+        if (on) {
+            writeNode(EINK_TOUCH_ENABLE, "0");
+            mHandler.removeCallbacks(mClearAfterWake);
+            mHandler.removeCallbacks(mTconSleep);
+            mHandler.postDelayed(mTconSleep, TCON_SLEEP_DELAY_MS);
+        }
+        mHandler.removeCallbacks(mDetachPoll);
+        if (on) mHandler.postDelayed(mDetachPoll, DETACH_POLL_MS);
+        Slog.i(TAG, "colour screen " + (on ? "active" : "off"));
         // Back on the e-ink (also after a detach, when the bridge may not answer): TCON awake,
         // touch on.
         if (!on) {
+            mHandler.removeCallbacks(mTconSleep);
             writeNode(EINK_TCON_SLEEP, "0");
             writeNode(EINK_TOUCH_ENABLE, "1");
             if (mLockScreen != null) mLockScreen.redrawSoon();
+            // The e-ink only redraws when the content changes: after a detach nothing on
+            // screen changes, so the panel stayed empty until the next update. Force a
+            // full refresh once the TCON is awake again.
+            mHandler.removeCallbacks(mClearAfterWake);
+            mHandler.postDelayed(mClearAfterWake, CLEAR_AFTER_WAKE_MS);
         }
     }
+
+    private static final long TCON_SLEEP_DELAY_MS = 1000;
+    private final Runnable mTconSleep = () -> {
+        if (mColourActive) writeNode(EINK_TCON_SLEEP, "1");
+    };
+
+    private static final long CLEAR_AFTER_WAKE_MS = 300;
+    private final Runnable mClearAfterWake = () -> {
+        // Not while the screen is off: the lock image (bitmap mode) owns the panel then.
+        android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
+        if (pm != null && !pm.isInteractive()) return;
+        if (!mColourActive && writeNode(EPD_FORCE_CLEAR, "1")) {
+            Slog.i(TAG, "force clear (back on e-ink)");
+        }
+    };
 
     // While the colour screen is active, check every 2 s that it is still attached
     // (the detach uevent's DEVPATH differs from what stock observes).
@@ -408,10 +441,17 @@ public final class EinkService extends SystemService {
         String saved = Settings.System.getStringForUser(getContext().getContentResolver(),
                 KEY_SAVED_NAV, UserHandle.USER_SYSTEM);
         if (saved == null || saved.isEmpty()) return;
-        om.setEnabledExclusiveInCategory(saved, UserHandle.USER_SYSTEM);
+        android.content.om.OverlayInfo threeButton = om.getOverlayInfo(NAV_3BUTTON,
+                UserHandle.USER_SYSTEM);
+        if (threeButton != null && threeButton.isEnabled()) {
+            om.setEnabledExclusiveInCategory(saved, UserHandle.USER_SYSTEM);
+            Slog.i(TAG, "navigation mode restored: " + saved);
+        } else {
+            // The user picked another navigation mode meanwhile: keep it.
+            Slog.i(TAG, "navigation mode changed by the user, not restoring " + saved);
+        }
         Settings.System.putStringForUser(getContext().getContentResolver(), KEY_SAVED_NAV, "",
                 UserHandle.USER_SYSTEM);
-        Slog.i(TAG, "navigation mode restored: " + saved);
     }
 
     private void startColourScreenObserver() {
@@ -457,13 +497,33 @@ public final class EinkService extends SystemService {
                     onForegroundTask(info);
                 }
 
+                // A new task does not always report onTaskMovedToFront, but it may also be
+                // created behind the app in front or on another display: check which task
+                // actually has focus.
                 @Override
                 public void onTaskCreated(int taskId, android.content.ComponentName name) {
-                    if (name != null) onForegroundPackage(name.getPackageName());
+                    mHandler.post(EinkService.this::checkFocusedTask);
+                }
+
+                @Override
+                public void onTaskFocusChanged(int taskId, boolean focused) {
+                    if (focused) mHandler.post(EinkService.this::checkFocusedTask);
                 }
             });
         } catch (RemoteException e) {
             Slog.e(TAG, "registerTaskStackListener failed", e);
+        }
+    }
+
+    private void checkFocusedTask() {
+        try {
+            ActivityTaskManager.RootTaskInfo info =
+                    ActivityTaskManager.getService().getFocusedRootTaskInfo();
+            if (info == null || info.topActivity == null) return;
+            if (info.displayId != Display.DEFAULT_DISPLAY) return;
+            onForegroundPackage(info.topActivity.getPackageName());
+        } catch (RemoteException | RuntimeException e) {
+            Slog.w(TAG, "focused task unavailable: " + e.getMessage());
         }
     }
 
@@ -587,8 +647,11 @@ public final class EinkService extends SystemService {
                 UserHandle.USER_ALL);
         cr.registerContentObserver(Settings.System.getUriFor(KEY_APP_ENHANCE), false, observer,
                 UserHandle.USER_ALL);
-        readLightOff();
-        mHandler.post(this::startColourScreenObserver);
+        // mLightOff / mLastWarm / mLastCold belong to the service thread.
+        mHandler.post(() -> {
+            readLightOff();
+            startColourScreenObserver();
+        });
     }
 
     private void applyFirstBootDefaults() {

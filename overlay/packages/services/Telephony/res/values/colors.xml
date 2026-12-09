@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hisense A10 (HNR667N): emergency dialer "Emergency information" card.
+     The dialer page and its text follow the wallpaper (light on the e-ink: black text on white), but
+     AOSP draws the card with night-mode colours in the dark theme (#202124), which left black text on
+     a dark card. Keep the card transparent in both themes, as AOSP does in the light theme, with a
+     mid-grey border that shows on light and dark pages. -->
+<resources>
+    <color name="emergency_info_btn_bolder">#808080</color>
+</resources>

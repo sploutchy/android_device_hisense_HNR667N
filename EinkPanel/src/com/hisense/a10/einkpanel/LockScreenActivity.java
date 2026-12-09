@@ -76,6 +76,7 @@ public final class LockScreenActivity extends Activity {
                 + "The screen stays off; the image needs no power."));
 
         int style = getInt(KEY_STYLE, 0);
+        if (style < 0 || style >= STYLES.length) style = 0; // e.g. set from adb
         mList.addView(header("Lock screen"));
         mList.addView(item("Lock screen style", STYLES[style], v -> chooseStyle()));
         if (style == 2) return;
@@ -159,7 +160,7 @@ public final class LockScreenActivity extends Activity {
     private View toggle(String title, String summary, String key, int def) {
         boolean on = getInt(key, def) != 0;
         return item(title, (on ? "On" : "Off") + " · " + summary, v -> {
-            Settings.System.putInt(mResolver, key, on ? 0 : 1);
+            DeviceSettings.putInt(mResolver, key, on ? 0 : 1);
             rebuild();
         });
     }
@@ -171,8 +172,10 @@ public final class LockScreenActivity extends Activity {
         for (int i = 0; i < STYLES.length; i++) labels[i] = STYLES[i] + "\n" + STYLE_SUMMARIES[i];
         new AlertDialog.Builder(this)
                 .setTitle("Lock screen style")
-                .setSingleChoiceItems(labels, getInt(KEY_STYLE, 0), (d, which) -> {
-                    Settings.System.putInt(mResolver, KEY_STYLE, which);
+                .setSingleChoiceItems(labels,
+                        Math.max(0, Math.min(STYLES.length - 1, getInt(KEY_STYLE, 0))),
+                        (d, which) -> {
+                    DeviceSettings.putInt(mResolver, KEY_STYLE, which);
                     d.dismiss();
                     rebuild();
                 })
@@ -242,7 +245,7 @@ public final class LockScreenActivity extends Activity {
     private void chooseTime(String key, int def) {
         int minutes = getInt(key, def);
         new TimePickerDialog(this, (view, hour, minute) -> {
-            Settings.System.putInt(mResolver, key, hour * 60 + minute);
+            DeviceSettings.putInt(mResolver, key, hour * 60 + minute);
             rebuild();
         }, minutes / 60, minutes % 60, DateFormat.is24HourFormat(this)).show();
     }
@@ -255,6 +258,6 @@ public final class LockScreenActivity extends Activity {
     }
 
     private int getInt(String key, int def) {
-        return Settings.System.getInt(mResolver, key, def);
+        return DeviceSettings.getInt(mResolver, key, def);
     }
 }

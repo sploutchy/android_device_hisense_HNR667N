@@ -1,0 +1,21 @@
+//
+// Hisense A10 (HNR667N): tell qcril that the telephony UI is ready.
+//
+// The stock vendor's qcril has a "power-on optimisation" (persist.vendor.radio.poweron_opt,
+// default 1 in the vendor qcril database): until the Android side reports "ATEL UI ready",
+// qcril buffers incoming SMS, never acknowledges them and drops them after 20 s. Stock's QTI
+// telephony framework sends that report; the AOSP framework does not, so without this app no
+// SMS is ever received. The report is the OEM hook QCRIL_EVT_HOOK_SET_ATEL_UI_STATUS, sent
+// through the stock qcrilmsgtunnel service, the same path stock uses.
+//
+
+android_app {
+    name: "QcrilUiReady",
+    srcs: ["src/**/*.java"],
+    platform_apis: true,
+    // Same key as qcrilmsgtunnel (re-signed with platform), which grants its
+    // signature permission USE_QCRIL_MSG_TUNNEL.
+    certificate: "platform",
+    // qcrilmsgtunnel itself comes from vendor/hisense/HNR667N (HNR667N-vendor.mk).
+    system_ext_specific: true,
+}

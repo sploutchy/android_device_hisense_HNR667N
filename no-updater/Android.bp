@@ -1,0 +1,17 @@
+//
+// Hisense A10 (HNR667N): keep LineageOS's Updater out of the build.
+//
+// The Updater installs A/B OTAs into the inactive slot b, which is empty on this phone
+// (firmware included): booting it would brick the device. Updates are flashed to slot a
+// (INSTALL.md). This module exists only for its "overrides", so that the Updater stays out
+// whatever else the product includes; it installs a one-line note saying why.
+//
+
+prebuilt_etc {
+    name: "hnr667n-no-updater",
+    src: "no-updater.txt",
+    filename_from_src: true,
+    sub_dir: "hnr667n",
+    system_ext_specific: true,
+    overrides: ["Updater"],
+}

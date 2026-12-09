@@ -26,17 +26,24 @@
  *   hisense_lock_night_end    minutes after midnight (default 360 = 06:00)
  *   hisense_lock_moon         0 | 1   moon + text during the night pause (default 1)
  *
- * Picture: Android's lock screen wallpaper, when one is set separately from the home
- * wallpaper (EinkPanel sets it from the user's choice; the system wallpaper picker works
- * too). system_server may read its own wallpaper file, unlike files in user storage
+ * Notification icons follow Android's lock screen settings for the user in front: none when
+ * "notifications on the lock screen" is off (per user / work profile), none of a paused work
+ * profile, and none that are secret (notification or channel lock screen visibility).
+ *
+ * Picture: Android's lock screen wallpaper of the user in front, when one is set separately
+ * from the home wallpaper (EinkPanel sets it from the user's choice; the system wallpaper
+ * picker works too). system_server may read its own wallpaper file, unlike files in user storage
  * (SELinux denies system_server on fuse). Converted to grey with dithering on change.
  */
 
 package com.hisense.a10.eink;
 
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.WallpaperManager;
 import android.app.INotificationManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -60,6 +67,7 @@ import android.os.Handler;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.text.format.DateFormat;
@@ -73,6 +81,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -119,6 +128,7 @@ final class LockScreen {
     private String mLastKey;
     private Bitmap mPicture;
     private int mPictureId = Integer.MIN_VALUE;
+    private int mPictureUser = UserHandle.USER_NULL;
     private boolean mTickScheduled;
 
     private final AlarmManager.OnAlarmListener mTick = () -> {
@@ -219,11 +229,14 @@ final class LockScreen {
             State s = readState(style);
             if (!s.key.equals(mLastKey)) {
                 Bitmap image = render(s);
-                if (writeImage(image) && commit()) {
-                    mLastKey = s.key;
-                    Slog.i(TAG, "lock image committed (" + s.key + ")");
+                try {
+                    if (writeImage(image) && commit()) {
+                        mLastKey = s.key;
+                        Slog.i(TAG, "lock image committed (" + s.key + ")");
+                    }
+                } finally {
+                    image.recycle();
                 }
-                image.recycle();
             }
             if (s.nextUpdate > 0) scheduleTick(s.nextUpdate);
         } catch (RuntimeException e) {
@@ -257,7 +270,8 @@ final class LockScreen {
         s.style = style;
         Calendar now = Calendar.getInstance();
         int minuteOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
-        boolean is24 = DateFormat.is24HourFormat(mContext, UserHandle.USER_SYSTEM);
+        int user = ActivityManager.getCurrentUser();
+        boolean is24 = DateFormat.is24HourFormat(mContext, user);
         String timePattern = is24 ? "HH:mm" : "h:mm";
 
         int start = getInt(KEY_NIGHT_START, 22 * 60);
@@ -289,7 +303,7 @@ final class LockScreen {
         }
         boolean notif = getInt(KEY_NOTIF, 1) != 0;
         if (notif) {
-            readNotifications(s);
+            readNotifications(s, user);
             for (StatusBarNotification sbn : s.notifications) {
                 key.append('|').append(sbn.getPackageName());
             }
@@ -305,7 +319,7 @@ final class LockScreen {
                 if (level >= 0 && scale > 0) s.battery = level * 100 / scale;
                 s.charging = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
             }
-            AlarmManager.AlarmClockInfo next = mAlarmManager.getNextAlarmClock();
+            AlarmManager.AlarmClockInfo next = mAlarmManager.getNextAlarmClock(user);
             if (next != null) {
                 s.alarm = DateFormat.format(is24 ? "EEE HH:mm" : "EEE h:mm a",
                         next.getTriggerTime()).toString();
@@ -313,7 +327,9 @@ final class LockScreen {
             key.append('|').append(s.battery).append('|').append(s.charging)
                     .append('|').append(s.alarm);
         }
-        s.key = key.append('|').append(style == STYLE_WALLPAPER ? mPictureId : 0).toString();
+        // Wallpaper ids count per user.
+        s.key = key.append('|').append(style == STYLE_WALLPAPER ? mPictureUser + ":" + mPictureId
+                : "").toString();
 
         if (s.clock || notif || s.status) {
             // Next full minute (also picks up notifications and battery changes).
@@ -322,6 +338,15 @@ final class LockScreen {
             next.set(Calendar.MILLISECOND, 0);
             next.add(Calendar.MINUTE, 1);
             s.nextUpdate = next.getTimeInMillis();
+        } else if (getInt(KEY_NIGHT, 1) != 0 && start != end) {
+            // Nothing to update but the night pause: switch to the sleep image when it starts.
+            Calendar startCal = (Calendar) now.clone();
+            startCal.set(Calendar.HOUR_OF_DAY, start / 60);
+            startCal.set(Calendar.MINUTE, start % 60);
+            startCal.set(Calendar.SECOND, 0);
+            startCal.set(Calendar.MILLISECOND, 0);
+            if (!startCal.after(now)) startCal.add(Calendar.DAY_OF_MONTH, 1);
+            s.nextUpdate = startCal.getTimeInMillis();
         }
         return s;
     }
@@ -331,9 +356,11 @@ final class LockScreen {
         return start < end ? minute >= start && minute < end : minute >= start || minute < end;
     }
 
-    private void readNotifications(State s) {
+    private void readNotifications(State s, int user) {
         s.notificationCount = 0;
         try {
+            Set<Integer> users = lockScreenNotificationUsers(user);
+            if (users.isEmpty()) return;
             INotificationManager nm = NotificationManager.getService();
             StatusBarNotification[] active =
                     nm.getActiveNotificationsWithAttribution("android", null);
@@ -341,8 +368,12 @@ final class LockScreen {
             Set<String> seen = new LinkedHashSet<>();
             for (StatusBarNotification sbn : active) {
                 if (sbn.isOngoing() || !sbn.isClearable()) continue;
-                if ((sbn.getNotification().flags
-                        & android.app.Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+                Notification n = sbn.getNotification();
+                if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+                int owner = sbn.getUserId() == UserHandle.USER_ALL ? user : sbn.getUserId();
+                if (!users.contains(owner)) continue;
+                if (n.visibility == Notification.VISIBILITY_SECRET) continue;
+                if (hiddenByChannel(nm, sbn)) continue;
                 s.notificationCount++;
                 if (seen.add(sbn.getPackageName()) && s.notifications.size() < MAX_ICONS) {
                     s.notifications.add(sbn);
@@ -350,6 +381,45 @@ final class LockScreen {
             }
         } catch (Exception e) {
             Slog.w(TAG, "notifications unavailable: " + e.getMessage());
+        }
+    }
+
+    /**
+     * The user in front and its profiles whose notifications may show on the lock screen, as
+     * Android's lock screen decides: none if the user turned them off, no paused work profile,
+     * no profile that turned them off.
+     */
+    private Set<Integer> lockScreenNotificationUsers(int user) {
+        Set<Integer> users = new HashSet<>();
+        if (!showsOnLockScreen(user)) return users;
+        users.add(user);
+        UserManager um = mContext.getSystemService(UserManager.class);
+        if (um == null) return users;
+        for (int profile : um.getEnabledProfileIds(user)) {
+            if (profile == user) continue;
+            if (um.isQuietModeEnabled(UserHandle.of(profile))) continue;
+            if (showsOnLockScreen(profile)) users.add(profile);
+        }
+        return users;
+    }
+
+    private boolean showsOnLockScreen(int user) {
+        return Settings.Secure.getIntForUser(mResolver,
+                Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS, 1, user) != 0;
+    }
+
+    /** The channel is hidden from the lock screen ("Don't show" / secret, or minimised). */
+    private static boolean hiddenByChannel(INotificationManager nm, StatusBarNotification sbn) {
+        String channelId = sbn.getNotification().getChannelId();
+        if (channelId == null) return false;
+        try {
+            NotificationChannel channel = nm.getNotificationChannelForPackage(
+                    sbn.getPackageName(), sbn.getUid(), channelId, null, false);
+            if (channel == null) return false;
+            return channel.getLockscreenVisibility() == Notification.VISIBILITY_SECRET
+                    || channel.getImportance() <= NotificationManager.IMPORTANCE_MIN;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -565,20 +635,21 @@ final class LockScreen {
     private void refreshPicture() {
         WallpaperManager wm = mContext.getSystemService(WallpaperManager.class);
         if (wm == null) return;
+        int user = ActivityManager.getCurrentUser();
         int id;
         try {
-            id = wm.getWallpaperIdForUser(WallpaperManager.FLAG_LOCK, UserHandle.USER_SYSTEM);
+            id = wm.getWallpaperIdForUser(WallpaperManager.FLAG_LOCK, user);
         } catch (RuntimeException e) {
             Slog.w(TAG, "wallpaper id: " + e.getMessage());
             return;
         }
-        if (id == mPictureId) return;
+        if (id == mPictureId && user == mPictureUser) return;
         mPictureId = id;
+        mPictureUser = user;
         if (mPicture != null) mPicture.recycle();
         mPicture = null;
         if (id < 0) return; // no separate lock screen wallpaper
-        try (ParcelFileDescriptor pfd = wm.getWallpaperFile(WallpaperManager.FLAG_LOCK,
-                UserHandle.USER_SYSTEM)) {
+        try (ParcelFileDescriptor pfd = wm.getWallpaperFile(WallpaperManager.FLAG_LOCK, user)) {
             if (pfd == null) return; // shared with home, or a live wallpaper
             Bitmap src = BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor());
             if (src == null) throw new IOException("cannot decode");

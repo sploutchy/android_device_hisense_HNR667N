@@ -1,4 +1,4 @@
-From d37603f179d331230398fa2137baf98bc69ff88b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: sploutchy <1473439+sploutchy@users.noreply.github.com>
 Date: Sun, 6 Dec 2026 20:34:10 +0100
 Subject: [PATCH] Optionally keep the display off during a biometric unlock
@@ -17,16 +17,20 @@ hold back) briefly showed the keyguard when unlocking from screen off.
   unlock does not succeed during the hold, show the bouncer (drawn before the
   display comes on) instead of the keyguard.
 
+A hold belongs to one screen-on: the next screen-on or a screen-off ends it
+without effect, so a hold left over from a quick off/on cannot stop face
+authentication or show the bouncer for the next one.
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Change-Id: Icb5b7c4f3e6d46f62d0f0e32a33ff93c67d71261
 ---
  core/res/res/values/config.xml                |   6 +
  core/res/res/values/symbols.xml               |   1 +
  packages/SystemUI/res/values/config.xml       |  15 ++
- .../keyguard/mediator/ScreenOnCoordinator.kt  | 145 +++++++++++++++++-
+ .../keyguard/mediator/ScreenOnCoordinator.kt  | 171 +++++++++++++++++-
  .../DeviceEntryFaceAuthRepository.kt          |   7 +-
  .../display/DisplayPowerController.java       |  12 +-
- 6 files changed, 182 insertions(+), 4 deletions(-)
+ 6 files changed, 208 insertions(+), 4 deletions(-)
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
 index fbe4c3280..b468ca1f6 100644
@@ -82,7 +86,7 @@ index e0bc1ec0e..607702c8c 100644
 +
  </resources>
 diff --git a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
-index ad49fc94a..a79f62b6f 100644
+index ad49fc94a..6a86f2c84 100644
 --- a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
 +++ b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
 @@ -17,6 +17,16 @@
@@ -102,16 +106,18 @@ index ad49fc94a..a79f62b6f 100644
  import android.os.Handler
  import android.os.Trace
  import com.android.systemui.Flags
-@@ -29,6 +39,8 @@ import com.android.systemui.util.concurrency.PendingTasksContainer
+@@ -28,7 +38,10 @@ import com.android.systemui.unfold.SysUIUnfoldComponent
+ import com.android.systemui.util.concurrency.PendingTasksContainer
  import com.android.systemui.util.kotlin.getOrNull
  import java.util.Optional
++import java.util.concurrent.atomic.AtomicInteger
  import javax.inject.Inject
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
  
  /**
   * Coordinates screen on/turning on animations for the KeyguardViewMediator. Specifically for screen
-@@ -42,7 +54,12 @@ class ScreenOnCoordinator
+@@ -42,7 +55,12 @@ class ScreenOnCoordinator
  constructor(
      unfoldComponent: Optional<SysUIUnfoldComponent>,
      @Main private val mainHandler: Handler,
@@ -125,7 +131,20 @@ index ad49fc94a..a79f62b6f 100644
  ) {
  
      private val foldAodAnimationController =
-@@ -66,6 +83,10 @@ constructor(
+@@ -51,6 +69,12 @@ constructor(
+         unfoldComponent.map(SysUIUnfoldComponent::getFullScreenLightRevealAnimations).getOrNull()
+     private val pendingTasks = PendingTasksContainer()
+ 
++    // Biometric screen-on hold (e-ink): each screen-on starts a new generation and each
++    // screen-off ends it, so a hold left over from an earlier wake-up cannot release faceHold,
++    // show the bouncer or run its task for a later one. cancelActiveHold: main thread only.
++    private val holdGeneration = AtomicInteger()
++    private var cancelActiveHold: (() -> Unit)? = null
++
+     /**
+      * When turning on, registers tasks that may need to run before invoking [onDrawn]. This is
+      * called on a binder thread from [com.android.systemui.keyguard.KeyguardService].
+@@ -66,6 +90,10 @@ constructor(
              it.onScreenTurningOn(pendingTasks.registerTask(it::class.java.simpleName))
          }
  
@@ -136,7 +155,7 @@ index ad49fc94a..a79f62b6f 100644
          if (EnsureWallpaperDrawnOnDisplaySwitch.isEnabled) {
              pendingDisplayChangeController.onScreenTurningOn(reason,
                  pendingTasks.registerTask("pending-display-change-controller"));
-@@ -91,8 +112,130 @@ constructor(
+@@ -91,8 +119,149 @@ constructor(
          foldAodAnimationController?.onScreenTurnedOn()
      }
  
@@ -154,6 +173,7 @@ index ad49fc94a..a79f62b6f 100644
 +     *   display comes on (face auth keeps running behind it).
 +     */
 +    private fun maybeHoldForBiometricUnlock() {
++        val generation = holdGeneration.incrementAndGet()
 +        val kgState = keyguardStateController.get()
 +        val kum = keyguardUpdateMonitor.get()
 +        if (!kgState.isShowing) return
@@ -167,6 +187,9 @@ index ad49fc94a..a79f62b6f 100644
 +            else resources.getInteger(R.integer.config_holdScreenOnFaceMaxMs).toLong()
 +        if (face) faceHold.value = true
 +        mainHandler.post {
++            // Whatever an earlier wake-up still holds is out of date now.
++            cancelActiveHold?.invoke()
++            if (holdGeneration.get() != generation) return@post // already out of date
 +            var done = false
 +            var started = false
 +            lateinit var kumCallback: KeyguardUpdateMonitorCallback
@@ -174,15 +197,23 @@ index ad49fc94a..a79f62b6f 100644
 +            lateinit var timeout: Runnable
 +            lateinit var notStarted: Runnable
 +            lateinit var recognised: Runnable
++            lateinit var cancel: () -> Unit
 +            fun finish(why: String, failed: Boolean = false) {
 +                if (done) return
 +                done = true
-+                faceHold.value = false
++                if (cancelActiveHold === cancel) cancelActiveHold = null
++                val current = holdGeneration.get() == generation
++                // An out-of-date hold leaves faceHold to the current one (or to the screen-off).
++                if (current) faceHold.value = false
 +                kum.removeCallback(kumCallback)
 +                kgState.removeCallback(stateCallback)
 +                mainHandler.removeCallbacks(timeout)
 +                mainHandler.removeCallbacks(notStarted)
 +                mainHandler.removeCallbacks(recognised)
++                if (!current) {
++                    Log.i(TAG, "out-of-date screen-on hold dropped: $why")
++                    return
++                }
 +                val bouncer = face && failed && kgState.isShowing && !kgState.isOccluded &&
 +                    resources.getBoolean(R.bool.config_holdScreenOnFaceFailBouncer)
 +                Log.i(TAG, (if (fingerprint) "fingerprint" else "face") +
@@ -243,6 +274,8 @@ index ad49fc94a..a79f62b6f 100644
 +                    if (!kgState.isShowing) finish("keyguard gone")
 +                }
 +            }
++            cancel = { finish("out of date") }
++            cancelActiveHold = cancel
 +            kum.registerCallback(kumCallback)
 +            kgState.addCallback(stateCallback)
 +            mainHandler.postDelayed(timeout, maxTimeout)
@@ -254,7 +287,12 @@ index ad49fc94a..a79f62b6f 100644
      @BinderThread
      fun onScreenTurnedOff() {
          pendingTasks.reset()
-     }
++        if (resources.getBoolean(R.bool.config_holdScreenOnForFaceAuth)) {
++            holdGeneration.incrementAndGet()
++            faceHold.value = false
++            mainHandler.post { cancelActiveHold?.invoke() }
++        }
++    }
 +
 +    companion object {
 +        private const val TAG = "ScreenOnCoordinator"
@@ -265,7 +303,7 @@ index ad49fc94a..a79f62b6f 100644
 +
 +        /** True while the display is held off for face authentication (e-ink, see above). */
 +        @JvmStatic val faceHoldActive: StateFlow<Boolean> = faceHold
-+    }
+     }
  }
 diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt b/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
 index 212bb8ec8..964887143 100644
@@ -332,5 +370,5 @@ index e1f13b9f7..b95feeaed 100644
  
                  String propertyKey = "debug.tracing.screen_state";
 -- 
-2.53.0
+2.43.0
 

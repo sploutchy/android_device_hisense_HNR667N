@@ -30,7 +30,8 @@ def parse_values(dump):
                 if val.startswith("(array)"):
                     items, j = [], i + 1
                     buf = ""
-                    while j < len(lines) and lines[j].strip().startswith(("[", '"')) or (buf and not buf.rstrip().endswith("]")):
+                    while j < len(lines) and (lines[j].strip().startswith(("[", '"'))
+                                              or (buf and not buf.rstrip().endswith("]"))):
                         buf += lines[j].strip()
                         j += 1
                         if buf.endswith("]"):

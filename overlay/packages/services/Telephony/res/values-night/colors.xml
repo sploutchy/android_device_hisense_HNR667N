@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- See values/colors.xml: same card colours in the dark theme. -->
+<resources>
+    <color name="emergency_info_btn_background_color">@android:color/transparent</color>
+    <color name="emergency_info_btn_bolder">#808080</color>
+</resources>

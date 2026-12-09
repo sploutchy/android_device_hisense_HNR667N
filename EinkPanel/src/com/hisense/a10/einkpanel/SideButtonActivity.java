@@ -99,7 +99,7 @@ public final class SideButtonActivity extends Activity {
     }
 
     private String get(String key, String def) {
-        String v = Settings.System.getString(mResolver, key);
+        String v = DeviceSettings.getString(mResolver, key);
         return v != null ? v : def;
     }
 
@@ -117,7 +117,7 @@ public final class SideButtonActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(press[1])
                 .setSingleChoiceItems(ACTION_NAMES, checked, (d, which) -> {
-                    Settings.System.putString(mResolver, press[0], ACTIONS[which]);
+                    DeviceSettings.putString(mResolver, press[0], ACTIONS[which]);
                     d.dismiss();
                     if ("app".equals(ACTIONS[which]) && get(KEY_APP, null) == null) {
                         chooseApp();
@@ -138,7 +138,7 @@ public final class SideButtonActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Launch app")
                 .setItems(labels, (d, which) -> {
-                    Settings.System.putString(mResolver, KEY_APP,
+                    DeviceSettings.putString(mResolver, KEY_APP,
                             apps.get(which).activityInfo.packageName);
                     rebuild();
                 })

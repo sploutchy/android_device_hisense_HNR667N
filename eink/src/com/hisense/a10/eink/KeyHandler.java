@@ -64,12 +64,12 @@ public final class KeyHandler implements DeviceKeyHandler {
 
     private final Runnable mLongPress = () -> {
         mLongPressFired = true;
-        run(action(KEY_LONG, DEFAULT_LONG));
+        if (isInteractive()) run(action(KEY_LONG, DEFAULT_LONG));
     };
 
     private final Runnable mSingleClick = () -> {
         mClickPending = false;
-        run(action(KEY_CLICK, DEFAULT_CLICK));
+        if (isInteractive()) run(action(KEY_CLICK, DEFAULT_CLICK));
     };
 
     public KeyHandler(Context context) {
@@ -80,7 +80,12 @@ public final class KeyHandler implements DeviceKeyHandler {
     @Override
     public KeyEvent handleKeyEvent(KeyEvent event) {
         if (event.getKeyCode() != KEY) return event;
-        if (mPowerManager != null && !mPowerManager.isInteractive()) return event;
+        if (!isInteractive()) {
+            // Screen went off during a press: drop pending actions, they would run with the
+            // screen off.
+            cancelPending();
+            return event;
+        }
 
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
@@ -107,9 +112,20 @@ public final class KeyHandler implements DeviceKeyHandler {
         return null; // consumed
     }
 
+    private boolean isInteractive() {
+        return mPowerManager == null || mPowerManager.isInteractive();
+    }
+
+    private void cancelPending() {
+        mHandler.removeCallbacks(mLongPress);
+        mHandler.removeCallbacks(mSingleClick);
+        mClickPending = false;
+    }
+
+    // Device-wide (owner's) settings, like the rest of the e-ink settings (EinkService).
     private String action(String key, String def) {
         String v = Settings.System.getStringForUser(mContext.getContentResolver(), key,
-                UserHandle.USER_CURRENT);
+                UserHandle.USER_SYSTEM);
         return v != null ? v : def;
     }
 

@@ -72,6 +72,11 @@ BOARD_SYSTEM_EXT_SEPOLICY_PREBUILT_DIRS += $(DEVICE_PATH)/sepolicy
 # Mount points the stock vendor's init.target.rc mounts partitions on (stock system root has them)
 BOARD_ROOT_EXTRA_FOLDERS += kdebuginfo phonelog
 
+# No LineageOS Updater: it installs OTAs into the empty slot b, which would brick the phone.
+# Its own module (no-updater/) so that dropping or renaming another module cannot bring it back.
+PRODUCT_PACKAGES += \
+    hnr667n-no-updater
+
 # E-ink service, started inside system_server through
 # config_deviceSpecificSystemServices. system_server is the domain the stock
 # vendor SELinux policy lets write the epd_* and front-light nodes.
@@ -101,6 +106,11 @@ PRODUCT_PACKAGES += \
     hnr667n-btaddr
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/btaddr/init.hnr667n.btaddr.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.hnr667n.btaddr.rc
+
+# Incoming SMS: the vendor qcril buffers and drops MT SMS until the Android side reports
+# "ATEL UI ready" (sent by stock's QTI framework, not by AOSP). See QcrilUiReady/.
+PRODUCT_PACKAGES += \
+    QcrilUiReady
 
 # Side button: scan 510 -> KEYCODE_MACRO_1 (handled by com.hisense.a10.eink.KeyHandler)
 PRODUCT_COPY_FILES += \
