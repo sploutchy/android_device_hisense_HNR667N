@@ -24,6 +24,9 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PACKAGE_OVERLAYS += $(DEVICE_PATH)/overlay-debug
 endif
 
+# Optional local additions for your own test builds (not part of this repo).
+-include $(DEVICE_PATH)/local/test-build.mk
+
 # Device identity: stock's property source order (same as LineageOS FP6); the stock device
 # names and fingerprint come from PRODUCT_BUILD_PROP_OVERRIDES in lineage_HNR667N.mk, and the
 # attestation IDs (checked against the provisioned keybox) are set explicitly.
@@ -46,6 +49,17 @@ PRODUCT_SYSTEM_PROPERTIES += \
 # Needs patches/frameworks_av/0001-CCodec-optionally-drop-the-UBWC-flag-*.patch.
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.media.c2.strip_ubwc_input_usage=true
+
+# Hisense's platform key (stock framework-res, IWlanService, CneApp, ...): vendor apps signed with it get
+# platform signature permissions again (Wi-Fi calling needs them for IWLAN/CNE).
+# Needs patches/frameworks_base/0002-Optionally-trust-the-vendor-platform-key-*.patch.
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.pm.vendor_platform_cert=7ed60931768122a92cea68dc9a253165c25e5cb01621865b26c5736bd50c91de
+
+# The same vendor apps are exempt from hidden-API checks on stock (platform-signed); IWlanService
+# needs it for Wi-Fi calling (DataProfileInfo). See sysconfig/hisense-vendor-hiddenapi.xml.
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/sysconfig/hisense-vendor-hiddenapi.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/sysconfig/hisense-vendor-hiddenapi.xml
 
 # Camcorder profiles for our SoC variant (the vendor sets ro.media.xml_variant.codecs=_volcano_v0
 # but not the profiles variant; without it the generic media_profiles.xml lacks 4K/high-speed).

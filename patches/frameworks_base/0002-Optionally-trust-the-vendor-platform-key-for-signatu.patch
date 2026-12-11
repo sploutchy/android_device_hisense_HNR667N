@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 23:00:00 +0100
+Subject: [PATCH] Optionally trust the vendor platform key for signature
+ permissions
+
+A system built from source that runs on the stock vendor partition has its
+own platform key. Vendor apps signed with the vendor's platform key (on the
+Hisense A10: IWlanService, CneApp, TimeService, ...) then lose the signature
+permissions they hold on the stock system, such as
+CONNECTIVITY_USE_RESTRICTED_NETWORKS, READ_PRIVILEGED_PHONE_STATE and
+MAINLINE_NETWORK_STACK, and Wi-Fi calling never registers.
+
+ro.pm.vendor_platform_cert (SHA-256 of the certificate in hex, several
+separated by commas; unset by default) names that key: system apps on the
+vendor or odm partition signed with it are treated like platform-signed
+apps for signature permissions. No other package changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../access/permission/AppIdPermissionPolicy.kt    | 33 ++++++++++++++++++++-
+ 1 file changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+index e61cb9d7a..418acff55 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+@@ -23,6 +23,7 @@ import android.content.pm.PermissionInfo
+ import android.content.pm.SigningDetails
+ import android.health.connect.HealthPermissions
+ import android.os.Build
++import android.os.SystemProperties
+ import android.permission.flags.Flags
+ import android.util.Slog
+ import com.android.internal.os.RoSystemProperties
+@@ -1391,7 +1392,8 @@ class AppIdPermissionPolicy : SchemePolicy() {
+                 platformSigningDetails.checkCapability(
+                     packageSigningDetails,
+                     SigningDetails.CertCapabilities.PERMISSION,
+-                )
++                ) ||
++                isSignedWithVendorPlatformKey(packageState)
+         if (!Flags.signaturePermissionAllowlistEnabled()) {
+             return hasCommonSigner
+         }
+@@ -1435,6 +1437,27 @@ class AppIdPermissionPolicy : SchemePolicy() {
+         return true
+     }
+ 
++    /**
++     * A system build that runs on another vendor's partitions has its own platform key, so vendor
++     * apps signed with the vendor's platform key lose the platform signature permissions they have
++     * on the stock system. When ro.pm.vendor_platform_cert names that key (SHA-256 of the
++     * certificate in hex; several separated by commas), system apps on the vendor or odm partition
++     * signed with it are treated as platform-signed for signature permissions, like
++     * platform-signed apps (which get signature permissions of any package, see above). Unset
++     * (the default): no change.
++     */
++    private fun isSignedWithVendorPlatformKey(packageState: PackageState): Boolean {
++        if (vendorPlatformCertDigests.isEmpty()) {
++            return false
++        }
++        if (!packageState.isSystem || !(packageState.isVendor || packageState.isOdm)) {
++            return false
++        }
++        return packageState.androidPackage!!
++            .signingDetails
++            .hasAncestorOrSelfWithDigest(vendorPlatformCertDigests)
++    }
++
+     private fun MutateStateScope.getSignaturePermissionAllowlistState(
+         packageState: PackageState,
+         permissionName: String,
+@@ -1984,6 +2007,14 @@ class AppIdPermissionPolicy : SchemePolicy() {
+ 
+         private const val PLATFORM_PACKAGE_NAME = "android"
+ 
++        private val vendorPlatformCertDigests: Set<String> by lazy {
++            SystemProperties.get("ro.pm.vendor_platform_cert")
++                .split(',')
++                .map { it.trim().uppercase() }
++                .filter { it.isNotEmpty() }
++                .toSet()
++        }
++
+         // A set of permissions that we don't want to revoke when they are no longer implicit.
+         private val NO_IMPLICIT_FLAG_PERMISSIONS =
+             indexedSetOf(
+-- 
+2.43.0
+

@@ -76,6 +76,7 @@ public final class EinkService extends SystemService {
     private static final String KEY_MODE = "hisense_eink_mode";
     private static final String KEY_WARMTH = "hisense_light_warmth";
     private static final String KEY_INITIALIZED = "hisense_eink_initialized";
+    private static final String KEY_UWB_DEFAULT_OFF = "hisense_uwb_default_off";
     private static final String KEY_APP_MODES = "hisense_eink_app_modes";
     private static final String EPD_FORCE_CLEAR = EPD_DIR + "epd_force_clear";
     private static final int[] MODE_CYCLE = {3, 1, 6, 9};
@@ -164,6 +165,7 @@ public final class EinkService extends SystemService {
                 // Re-assert in case SurfaceFlinger was not ready earlier.
                 forceClientComposition();
                 applyFirstBootDefaults();
+                applyUwbDefaultOff();
             });
         }
     }
@@ -688,6 +690,32 @@ public final class EinkService extends SystemService {
         }
         Settings.Global.putInt(cr, KEY_INITIALIZED, 1);
         Slog.i(TAG, "first boot: animations off, light theme");
+    }
+
+    /**
+     * Stores "UWB off" once, as if the user had switched it off. The stock vendor declares UWB,
+     * and the UWB module's own default is on: its "disabled until first toggle" (stock overlay,
+     * rro_overlays/UwbResCommon_HNR667N) is only checked at boot, so switching airplane mode
+     * off enabled UWB, failed and posted an "error enabling UWB" bug-report notification.
+     * With the stored state off, every path keeps UWB off until the user switches it on.
+     */
+    private void applyUwbDefaultOff() {
+        ContentResolver cr = getContext().getContentResolver();
+        if (Settings.Global.getInt(cr, KEY_UWB_DEFAULT_OFF, 0) != 0) return;
+        if (!getContext().getPackageManager().hasSystemFeature("android.hardware.uwb")) return;
+        Object uwb = getContext().getSystemService("uwb");
+        if (uwb == null) {
+            Slog.w(TAG, "UWB service not available, default not stored");
+            return;
+        }
+        try {
+            // UwbManager lives in the UWB module (no compile-time dependency here).
+            uwb.getClass().getMethod("setUwbEnabled", boolean.class).invoke(uwb, false);
+            Settings.Global.putInt(cr, KEY_UWB_DEFAULT_OFF, 1);
+            Slog.i(TAG, "UWB stored as off (until the user switches it on)");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Slog.w(TAG, "cannot store UWB off: " + e);
+        }
     }
 
     // ---- sysfs ------------------------------------------------------------------

@@ -48,10 +48,12 @@ rsync -a --delete --exclude vendor <this repo>/ ~/android/lineage/device/hisense
 rsync -a --delete <this repo>/vendor/ ~/android/lineage/vendor/hisense/HNR667N/
 python3 ~/android/lineage/vendor/hisense/HNR667N/extract-files.py <extracted stock partitions>
 # patches (once per repo sync; re-apply when a patch here changes). The framework and Settings
-# patches are off unless the device overlay enables them; the Aperture one only acts while
-# hisense_back_screen = 1:
+# patches are off unless the device config enables them (the SystemUI shade one only acts on a
+# mirroring display); the Aperture one only acts while hisense_back_screen = 1:
 #   frameworks/av     video recording (UBWC flag on input surfaces)
-#   frameworks/base   biometric unlock from the e-ink lock image without a keyguard frame
+#   frameworks/base   biometric unlock from the e-ink lock image without a keyguard frame;
+#                     vendor apps signed with Hisense's platform key keep their signature
+#                     permissions (Wi-Fi calling); notification shade stays off the colour screen
 #   packages/apps/Settings  face enrolment preview rendered by the face HAL
 #   packages/apps/Aperture  camera preview flipped on the colour screen, like the stock camera
 git -C ~/android/lineage/frameworks/av am <this repo>/patches/frameworks_av/*.patch

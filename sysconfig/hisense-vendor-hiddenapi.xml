@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Qualcomm vendor apps of the stock image signed with Hisense's platform key. On stock they
+    are platform-signed and so exempt from the hidden-API restrictions; on our system (own
+    platform key) they are not, and IWlanService crashes in setupDataCall on
+    android.hardware.radio.data.DataProfileInfo.<init>() (api=blocked): no Wi-Fi calling.
+    Same package list as ro.pm.vendor_platform_cert covers for signature permissions.
+-->
+<config>
+    <hidden-api-whitelisted-app package="vendor.qti.iwlan" />
+    <hidden-api-whitelisted-app package="com.qualcomm.qti.cne" />
+    <hidden-api-whitelisted-app package="vendor.qti.hardware.cacert.server" />
+    <hidden-api-whitelisted-app package="com.qualcomm.timeservice" />
+    <hidden-api-whitelisted-app package="vendor.qti.data.txpwradmin" />
+    <hidden-api-whitelisted-app package="com.qualcomm.qti.qms.service.connectionsecurity" />
+    <hidden-api-whitelisted-app package="com.qualcomm.qti.qms.service.trustzoneaccess" />
+    <hidden-api-whitelisted-app package="com.qti.pasrservice" />
+</config>

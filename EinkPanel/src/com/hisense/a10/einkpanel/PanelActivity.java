@@ -60,6 +60,20 @@ public final class PanelActivity extends Activity {
     private Button mOffButton;
     private Button mEnhanceButton;
     private Button mColourButton;
+    private SeekBar mBrightness;
+    private boolean mBrightnessTracking;
+    private DisplayManager mDisplayManager;
+
+    // Android's own slider (quick settings) can change the brightness while the panel is
+    // open: follow it, like SystemUI's slider does (brightness events from DisplayManager).
+    private final DisplayManager.DisplayListener mBrightnessListener =
+            new DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int displayId) {}
+                @Override public void onDisplayRemoved(int displayId) {}
+                @Override public void onDisplayChanged(int displayId) {
+                    if (displayId == getDisplayId()) syncBrightness();
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,8 +88,33 @@ public final class PanelActivity extends Activity {
         // Full width: drop the dialog decor's own insets.
         w.getDecorView().setPadding(0, 0, 0, 0);
 
+        mDisplayManager = getSystemService(DisplayManager.class);
         setContentView(buildContent());
         refreshState();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        mDisplayManager.registerDisplayListener(mBrightnessListener, null,
+                DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS);
+        syncBrightness();
+    }
+
+    @Override
+    protected void onStop() {
+        mDisplayManager.unregisterDisplayListener(mBrightnessListener);
+        super.onStop();
+    }
+
+    /** Moves the slider to the current brightness, unless the user is dragging it. */
+    private void syncBrightness() {
+        if (mBrightness == null || mBrightnessTracking) return;
+        BrightnessInfo info = getDisplay().getBrightnessInfo();
+        if (info == null) return;
+        int pos = BrightnessUtils.convertLinearToGammaFloat(info.brightness,
+                info.brightnessMinimum, info.brightnessMaximum);
+        if (mBrightness.getProgress() != pos) mBrightness.setProgress(pos);
     }
 
     // ---- layout ---------------------------------------------------------------
@@ -97,11 +136,12 @@ public final class PanelActivity extends Activity {
         // perceptual (gamma) slider position, float brightness through DisplayManager. The
         // front light follows the display brightness (EinkService).
         SeekBar brightness = new SeekBar(this);
+        mBrightness = brightness;
         brightness.setMax(BrightnessUtils.GAMMA_SPACE_MAX);
         BrightnessInfo info = getDisplay().getBrightnessInfo();
         final float minBrightness = info != null ? info.brightnessMinimum : 0f;
         final float maxBrightness = info != null ? info.brightnessMaximum : 1f;
-        final DisplayManager dm = getSystemService(DisplayManager.class);
+        final DisplayManager dm = mDisplayManager;
         if (info != null) {
             brightness.setProgress(BrightnessUtils.convertLinearToGammaFloat(
                     info.brightness, minBrightness, maxBrightness));
@@ -113,12 +153,18 @@ public final class PanelActivity extends Activity {
             }
 
             @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+                mBrightnessTracking = true;
+            }
+
+            @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser) dm.setTemporaryBrightness(getDisplayId(), toLinear(progress));
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar bar) {
+                mBrightnessTracking = false;
                 Settings.System.putInt(mResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
                         Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
                 dm.setBrightness(getDisplayId(), toLinear(bar.getProgress()));

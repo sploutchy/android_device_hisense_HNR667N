@@ -365,6 +365,10 @@ final class LockScreen {
             StatusBarNotification[] active =
                     nm.getActiveNotificationsWithAttribution("android", null);
             if (active == null) return;
+            // Android's lock screen: "Hide silent conversations and notifications" (unset =
+            // hidden, as SystemUI reads it) for the user in front.
+            boolean hideSilent = Settings.Secure.getIntForUser(mResolver,
+                    Settings.Secure.LOCK_SCREEN_SHOW_SILENT_NOTIFICATIONS, 0, user) == 0;
             Set<String> seen = new LinkedHashSet<>();
             for (StatusBarNotification sbn : active) {
                 if (sbn.isOngoing() || !sbn.isClearable()) continue;
@@ -373,7 +377,7 @@ final class LockScreen {
                 int owner = sbn.getUserId() == UserHandle.USER_ALL ? user : sbn.getUserId();
                 if (!users.contains(owner)) continue;
                 if (n.visibility == Notification.VISIBILITY_SECRET) continue;
-                if (hiddenByChannel(nm, sbn)) continue;
+                if (hiddenByChannel(nm, sbn, hideSilent)) continue;
                 s.notificationCount++;
                 if (seen.add(sbn.getPackageName()) && s.notifications.size() < MAX_ICONS) {
                     s.notifications.add(sbn);
@@ -408,8 +412,12 @@ final class LockScreen {
                 Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS, 1, user) != 0;
     }
 
-    /** The channel is hidden from the lock screen ("Don't show" / secret, or minimised). */
-    private static boolean hiddenByChannel(INotificationManager nm, StatusBarNotification sbn) {
+    /**
+     * The channel is hidden from the lock screen: "Don't show" / secret, minimised, or silent
+     * (importance below default, like SystemUI's "not high priority") when silent ones are hidden.
+     */
+    private static boolean hiddenByChannel(INotificationManager nm, StatusBarNotification sbn,
+            boolean hideSilent) {
         String channelId = sbn.getNotification().getChannelId();
         if (channelId == null) return false;
         try {
@@ -417,7 +425,9 @@ final class LockScreen {
                     sbn.getPackageName(), sbn.getUid(), channelId, null, false);
             if (channel == null) return false;
             return channel.getLockscreenVisibility() == Notification.VISIBILITY_SECRET
-                    || channel.getImportance() <= NotificationManager.IMPORTANCE_MIN;
+                    || channel.getImportance() <= NotificationManager.IMPORTANCE_MIN
+                    || (hideSilent
+                            && channel.getImportance() < NotificationManager.IMPORTANCE_DEFAULT);
         } catch (Exception e) {
             return false;
         }

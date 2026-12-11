@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 23:00:00 +0100
+Subject: [PATCH] SystemUI: don't move the shade to a mirroring display
+
+StatusBarTouchShadeDisplayPolicy moves the shade window to the display
+whose status bar was touched. A display that only mirrors another one
+(canHostTasks false, e.g. the Hisense A10 Ultra's colour back screen or a
+mirrored external monitor) never shows that window: the shade vanished from
+the mirrored display and the mirror stopped updating. Keep the shade where
+it is in that case; the mirror shows it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../shade/display/StatusBarTouchShadeDisplayPolicy.kt       | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/display/StatusBarTouchShadeDisplayPolicy.kt b/packages/SystemUI/src/com/android/systemui/shade/display/StatusBarTouchShadeDisplayPolicy.kt
+index c3a4a2741..7aa1301ae 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/display/StatusBarTouchShadeDisplayPolicy.kt
++++ b/packages/SystemUI/src/com/android/systemui/shade/display/StatusBarTouchShadeDisplayPolicy.kt
+@@ -16,6 +16,7 @@
+ 
+ package com.android.systemui.shade.display
+ 
++import android.hardware.display.DisplayManager
+ import android.util.Log
+ import android.view.Display
+ import android.view.MotionEvent
+@@ -56,6 +57,7 @@ constructor(
+     @Background private val backgroundScope: CoroutineScope,
+     private val qsShadeElement: Lazy<QSShadeElement>,
+     private val notificationElement: Lazy<NotificationShadeElement>,
++    private val displayManager: DisplayManager,
+ ) : ShadeDisplayPolicy, ShadeExpansionIntent {
+     override val name: String = "status_bar_latest_touch"
+ 
+@@ -108,6 +110,15 @@ constructor(
+             Log.e(TAG, "Cannot update display id to unknown display $newDisplayId")
+             return
+         }
++        // A display that only mirrors another one (e.g. a mirrored external or back screen)
++        // never shows the shade window: keep the shade where it is, the mirror shows it.
++        if (
++            newDisplayId != Display.DEFAULT_DISPLAY &&
++                displayManager.getDisplay(newDisplayId)?.canHostTasks() == false
++        ) {
++            Log.i(TAG, "Not moving the shade to mirroring display $newDisplayId")
++            return
++        }
+         currentDisplayId.value = newDisplayId
+         if (removalListener == null) {
+             // Lazy start this at the first invocation. it's fine to let it run also when the policy
+-- 
+2.43.0
+

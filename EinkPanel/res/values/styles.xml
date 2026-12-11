@@ -9,4 +9,11 @@
         <item name="android:windowMinWidthMajor">100%</item>
         <item name="android:windowMinWidthMinor">100%</item>
     </style>
+
+    <!-- Settings pages (side button, e-ink lock screen): always light, so dark status bar and
+         navigation bar icons; the default draws white icons on the light toolbar (unreadable on e-ink). -->
+    <style name="SettingsTheme" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

@@ -23,6 +23,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Audio extras: echo cancellation, second microphone | ✅ Works (no echo in loudspeaker calls) |
 | FM radio | — |
 | Phone calls (VoLTE) and mobile data 5G/LTE | ✅ Works (tested on one European carrier) |
+| Wi-Fi calling (VoWiFi) | ✅ Works (tested on one European carrier) |
 | SMS / MMS | ✅ SMS works; MMS needs more testing |
 | Emergency calls (with and without SIM) | ✅ Works (dialer and emergency numbers checked; no real call placed) |
 | Encryption (file-based with metadata encryption, as stock) | ✅ Works |
@@ -30,6 +31,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Wi-Fi MAC address same as stock | ✅ Works |
 | USB file transfer (MTP) | ✅ Works |
 | USB tethering | ✅ Works |
+| USB OTG (USB drive, keyboard) | ✅ Works |
 | GPS | ✅ Works |
 | Bluetooth | ✅ Works |
 | Bluetooth address same as stock | ✅ Works |
@@ -56,7 +58,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | `userdebug` build, SELinux enforcing, no root (su) shipped, Play Integrity not altered | ✅ |
 | Updates through the LineageOS Updater, LineageOS Recovery | ❌ Not yet: beta releases are for DSU only |
 | Kernel built from source | ❌ Stock kernel (Hisense has not released the source yet) |
-| Stability (no reboots, freezes or stuck screen) | 🧪 Needs more testing |
+| Stability (no reboots, freezes or stuck screen) | ✅ (24 h run without reboot or freeze) |
 
 ### Device features (e-ink)
 

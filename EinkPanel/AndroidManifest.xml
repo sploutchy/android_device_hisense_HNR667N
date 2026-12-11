@@ -31,7 +31,7 @@
             android:name=".SideButtonActivity"
             android:label="Side button"
             android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault.Light">
+            android:theme="@style/SettingsTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -42,7 +42,7 @@
             android:name=".LockScreenActivity"
             android:label="E-ink lock screen"
             android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault.Light">
+            android:theme="@style/SettingsTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
