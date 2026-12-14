@@ -68,6 +68,8 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
 | Side button (click / double / long press, configurable), e-ink quick panel | ✅ Works |
 | Front light (warm/cold, brightness slider) | ✅ Works |
+| E-ink page in Settings → Display (default mode, apps with their own mode, side button, lock screen) | ✅ Works |
+| Refresh when switching apps, front light for calls, picture when switched off | 🧪 Needs more testing |
 
 ### Deviations from stock
 

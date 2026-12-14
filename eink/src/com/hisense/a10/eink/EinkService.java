@@ -21,7 +21,8 @@
  *    the composer's bitmap mode when the display goes off (LockScreen, replaces AOD).
  *
  * Settings (adb shell settings put system <key> <value>):
- *   hisense_eink_mode       1 | 3 | 6 | 9      default mode (default 3)
+ *   hisense_eink_mode       1 | 3 | 6 | 9      default mode (default 1 = Balanced; set in
+ *                                              Settings > Display > E-ink)
  *   hisense_eink_app_modes  pkg:mode,pkg:mode  per-app modes (written by the side button)
  *   hisense_light_warmth    1..36              (default 1 = coldest)
  *   hisense_light_off       0 | 1              front light off (panel "Off" button)
@@ -31,6 +32,10 @@
  *                                              off; back to 0 when detached and at boot)
  *   hisense_eink_app_enhance pkg,pkg           apps with "display effect enhancement"
  *                                              (0x200000 flag, Balanced/Smooth only)
+ *   hisense_eink_clear_on_switch 0 | 1         full refresh 0.5 s after another app comes to
+ *                                              the front, at most every 6 s (stock; default 0)
+ *   hisense_call_light      0 | 1              front light at 10 % while a call rings or is
+ *                                              active and the light is off (stock; default 1)
  */
 
 package com.hisense.a10.eink;
@@ -84,6 +89,10 @@ public final class EinkService extends SystemService {
     private static final String KEY_LIGHT_OFF = "hisense_light_off";
     private static final String KEY_APP_ENHANCE = "hisense_eink_app_enhance";
     private static final int ENHANCE_FLAG = 0x200000;
+    private static final String KEY_CLEAR_ON_SWITCH = "hisense_eink_clear_on_switch";
+    private static final String KEY_CALL_LIGHT = "hisense_call_light";
+    /** Stock EpdManagerService: 0.1 of the full light while a call rings with the light off. */
+    private static final float CALL_LIGHT_BRIGHTNESS = 0.1f;
     private static final String BACK_LCD_STATE = "/sys/lt7911c/lt7911c_back_lcd_states";
     private static final String KEY_CLEAR = "hisense_eink_clear";
     /** Our own panel must not count as the "app in front". */
@@ -95,7 +104,7 @@ public final class EinkService extends SystemService {
     // goes blank and stops updating; the composer's frames for it fail harmlessly meanwhile.
     private static final String EINK_TCON_SLEEP = "/sys/bus/i2c/devices/8-0006/sleep";
 
-    private static final int MODE_DEFAULT = 3;
+    private static final int MODE_DEFAULT = 1; // Balanced (as EinkSettingsActivity)
     private static final int WARMTH_DEFAULT = 1;
 
     // Hisense's colour-temperature tables (stock EpdManagerService, build 105).
@@ -123,6 +132,7 @@ public final class EinkService extends SystemService {
     private volatile String mForegroundPackage;
     private volatile boolean mLightOff;
     private volatile boolean mColourActive;
+    private boolean mInCall; // service thread
 
     private static volatile EinkService sInstance;
 
@@ -240,7 +250,7 @@ public final class EinkService extends SystemService {
             mode = MODE_DEFAULT;
         }
         int value = mode;
-        if ((mode == 1 || mode == 6) && isEnhanced(mForegroundPackage)) {
+        if ((mode == 1 || mode == 6) && isListed(KEY_APP_ENHANCE, mForegroundPackage)) {
             value |= ENHANCE_FLAG;
         }
         if (value == mLastMode) return;
@@ -250,10 +260,11 @@ public final class EinkService extends SystemService {
         }
     }
 
-    private boolean isEnhanced(String pkg) {
+    /** pkg is in the comma-separated package list stored under key. */
+    private boolean isListed(String key, String pkg) {
         if (pkg == null) return false;
         String raw = Settings.System.getStringForUser(getContext().getContentResolver(),
-                KEY_APP_ENHANCE, UserHandle.USER_SYSTEM);
+                key, UserHandle.USER_SYSTEM);
         if (raw == null) return false;
         for (String p : raw.split(",")) {
             if (pkg.equals(p.trim())) return true;
@@ -538,8 +549,37 @@ public final class EinkService extends SystemService {
     private void onForegroundPackage(String pkg) {
         if (pkg == null || pkg.equals(mForegroundPackage) || PANEL_PACKAGE.equals(pkg)) return;
         mForegroundPackage = pkg;
-        mHandler.post(this::applyMode);
+        mHandler.post(() -> {
+            applyMode();
+            scheduleSwitchClear();
+        });
     }
+
+    // Stock "clear when the activity changes": one full refresh 0.5 s after the switch (once
+    // the new app has drawn), then none for 6 s, so quick back-and-forth does not flash.
+    private static final long SWITCH_CLEAR_DELAY_MS = 500;
+    private static final long SWITCH_CLEAR_GAP_MS = 6000;
+    private long mLastSwitchClear = -SWITCH_CLEAR_GAP_MS;
+
+    private void scheduleSwitchClear() {
+        if (Settings.System.getIntForUser(getContext().getContentResolver(), KEY_CLEAR_ON_SWITCH,
+                0, UserHandle.USER_SYSTEM) == 0) {
+            return;
+        }
+        if (android.os.SystemClock.elapsedRealtime() - mLastSwitchClear < SWITCH_CLEAR_GAP_MS) {
+            return;
+        }
+        mHandler.removeCallbacks(mSwitchClear);
+        mHandler.postDelayed(mSwitchClear, SWITCH_CLEAR_DELAY_MS);
+    }
+
+    private final Runnable mSwitchClear = () -> {
+        // Not while the lock image (bitmap mode) or the colour screen owns the panel.
+        android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
+        if (mColourActive || (pm != null && !pm.isInteractive())) return;
+        mLastSwitchClear = android.os.SystemClock.elapsedRealtime();
+        if (writeNode(EPD_FORCE_CLEAR, "1")) Slog.i(TAG, "force clear (app switch)");
+    };
 
     // ---- Front light ----------------------------------------------------------
 
@@ -576,6 +616,33 @@ public final class EinkService extends SystemService {
                 applyMode();
             }
         }, filter, null, mHandler);
+        // Calls: light the panel a little while ringing or in a call when the light is off.
+        getContext().registerReceiver(new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, android.content.Intent intent) {
+                updateCallState();
+                // Telecom may update its state just after telephony's broadcast: check again.
+                mHandler.postDelayed(EinkService.this::updateCallState, 1000);
+            }
+        }, new android.content.IntentFilter(
+                android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED), null, mHandler);
+        updateCallState();
+    }
+
+    private void updateCallState() {
+        boolean inCall = false;
+        android.telecom.TelecomManager telecom =
+                getContext().getSystemService(android.telecom.TelecomManager.class);
+        try {
+            // Ringing, dialling, active or on hold, any SIM or app.
+            inCall = telecom != null && telecom.isInCall();
+        } catch (SecurityException e) {
+            Slog.w(TAG, "call state unavailable: " + e.getMessage());
+        }
+        if (inCall != mInCall) {
+            mInCall = inCall;
+            Slog.i(TAG, "call " + (inCall ? "started" : "ended"));
+        }
         updateFrontLight();
     }
 
@@ -587,7 +654,11 @@ public final class EinkService extends SystemService {
         boolean interactive = pm == null || pm.isInteractive();
         boolean on = display != null && display.getState() == Display.STATE_ON && interactive;
         float brightness = mDisplayManager.getBrightness(Display.DEFAULT_DISPLAY);
-        if (!on || mLightOff || mColourActive || Float.isNaN(brightness) || brightness < 0f) {
+        boolean callLight = mLightOff && mInCall && Settings.System.getIntForUser(
+                getContext().getContentResolver(), KEY_CALL_LIGHT, 1, UserHandle.USER_SYSTEM) != 0;
+        if (callLight) brightness = CALL_LIGHT_BRIGHTNESS;
+        if (!on || (mLightOff && !callLight) || mColourActive || Float.isNaN(brightness)
+                || brightness < 0f) {
             brightness = 0f;
         }
         if (brightness > 1f) brightness = 1f;
@@ -648,6 +719,8 @@ public final class EinkService extends SystemService {
         cr.registerContentObserver(Settings.System.getUriFor(KEY_LIGHT_OFF), false, observer,
                 UserHandle.USER_ALL);
         cr.registerContentObserver(Settings.System.getUriFor(KEY_APP_ENHANCE), false, observer,
+                UserHandle.USER_ALL);
+        cr.registerContentObserver(Settings.System.getUriFor(KEY_CALL_LIGHT), false, observer,
                 UserHandle.USER_ALL);
         // mLightOff / mLastWarm / mLastCold belong to the service thread.
         mHandler.post(() -> {

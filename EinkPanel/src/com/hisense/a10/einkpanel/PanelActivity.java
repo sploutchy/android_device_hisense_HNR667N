@@ -39,12 +39,10 @@ import android.widget.TextView;
 
 import com.android.settingslib.display.BrightnessUtils;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class PanelActivity extends Activity {
     private static final String KEY_MODE = "hisense_eink_mode";
-    private static final String KEY_APP_MODES = "hisense_eink_app_modes";
     private static final String KEY_WARMTH = "hisense_light_warmth";
     private static final String KEY_LIGHT_OFF = "hisense_light_off";
     private static final String KEY_CLEAR = "hisense_eink_clear";
@@ -57,6 +55,7 @@ public final class PanelActivity extends Activity {
     private ContentResolver mResolver;
     private String mPackage;
     private final Button[] mModeButtons = new Button[MODES.length];
+    private Button mDefaultModeButton;
     private Button mOffButton;
     private Button mEnhanceButton;
     private Button mColourButton;
@@ -209,12 +208,20 @@ public final class PanelActivity extends Activity {
             });
             modeRow.addView(mModeButtons[i], weighted());
         }
+        // "Default": drop the app's own mode, so it follows Settings > Display > E-ink.
+        if (mPackage != null) {
+            mDefaultModeButton = button("Default", v -> {
+                setMode(0);
+                refreshState();
+            });
+            modeRow.addView(mDefaultModeButton, weighted());
+        }
         root.addView(modeRow);
 
         // Display effect enhancement (stock: only effective in Balanced and Smooth)
         if (mPackage != null) {
             mEnhanceButton = button("Enhance edges (Balanced & Smooth)", v -> {
-                toggleEnhance();
+                toggleListed(KEY_APP_ENHANCE);
                 refreshState();
             });
             root.addView(mEnhanceButton);
@@ -236,7 +243,7 @@ public final class PanelActivity extends Activity {
         });
         bottom.addView(mColourButton, weighted());
         bottom.addView(button("E-ink settings", v -> {
-            startActivity(new android.content.Intent(this, SideButtonActivity.class));
+            startActivity(new android.content.Intent(this, EinkSettingsActivity.class));
             finish();
         }), weighted());
         root.addView(bottom);
@@ -327,65 +334,54 @@ public final class PanelActivity extends Activity {
 
     // ---- state ----------------------------------------------------------------
 
-    private Map<String, Integer> readAppModes() {
-        Map<String, Integer> map = new LinkedHashMap<>();
-        String raw = DeviceSettings.getString(mResolver, KEY_APP_MODES);
-        if (raw == null) return map;
-        for (String entry : raw.split(",")) {
-            int colon = entry.lastIndexOf(':');
-            if (colon <= 0) continue;
-            try {
-                map.put(entry.substring(0, colon).trim(),
-                        Integer.parseInt(entry.substring(colon + 1).trim()));
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return map;
+    /** The app's own mode, or 0 when it follows the default. */
+    private int ownMode() {
+        if (mPackage == null) return 0;
+        Integer m = EinkSettingsActivity.readAppModes(mResolver).get(mPackage);
+        return m != null ? m : 0;
     }
 
     private int currentMode() {
-        if (mPackage != null) {
-            Integer m = readAppModes().get(mPackage);
-            if (m != null) return m;
-        }
-        return DeviceSettings.getInt(mResolver, KEY_MODE, 3);
+        int own = ownMode();
+        if (own != 0) return own;
+        return DeviceSettings.getInt(mResolver, KEY_MODE, EinkSettingsActivity.MODE_DEFAULT);
     }
 
+    /** mode 0 = follow the default (removes the app's own mode). */
     private void setMode(int mode) {
         if (mPackage == null) {
-            DeviceSettings.putInt(mResolver, KEY_MODE, mode);
+            if (mode != 0) DeviceSettings.putInt(mResolver, KEY_MODE, mode);
             return;
         }
-        Map<String, Integer> map = readAppModes();
-        map.put(mPackage, mode);
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, Integer> e : map.entrySet()) {
-            if (sb.length() > 0) sb.append(',');
-            sb.append(e.getKey()).append(':').append(e.getValue());
-        }
-        DeviceSettings.putString(mResolver, KEY_APP_MODES, sb.toString());
+        Map<String, Integer> map = EinkSettingsActivity.readAppModes(mResolver);
+        if (mode == 0) map.remove(mPackage); else map.put(mPackage, mode);
+        EinkSettingsActivity.writeAppModes(mResolver, map);
     }
 
-    private boolean isEnhanced() {
-        String raw = DeviceSettings.getString(mResolver, KEY_APP_ENHANCE);
+    /** The app in front is in the package list stored under key. */
+    private boolean isListed(String key) {
+        String raw = DeviceSettings.getString(mResolver, key);
         if (raw == null || mPackage == null) return false;
         for (String p : raw.split(",")) if (mPackage.equals(p.trim())) return true;
         return false;
     }
 
-    private void toggleEnhance() {
-        String raw = DeviceSettings.getString(mResolver, KEY_APP_ENHANCE);
+    private void toggleListed(String key) {
+        String raw = DeviceSettings.getString(mResolver, key);
         java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
         if (raw != null) for (String p : raw.split(",")) if (!p.trim().isEmpty()) set.add(p.trim());
         if (!set.remove(mPackage)) set.add(mPackage);
-        DeviceSettings.putString(mResolver, KEY_APP_ENHANCE, String.join(",", set));
+        DeviceSettings.putString(mResolver, key, String.join(",", set));
     }
 
     private void refreshState() {
-        int mode = currentMode();
+        // Following the default: "Default" is highlighted, not the mode it currently means.
+        int own = ownMode();
+        int mode = mPackage == null ? currentMode() : own;
         for (int i = 0; i < MODES.length; i++) style(mModeButtons[i], MODES[i] == mode);
+        if (mDefaultModeButton != null) style(mDefaultModeButton, own == 0);
         style(mOffButton, DeviceSettings.getInt(mResolver, KEY_LIGHT_OFF, 0) != 0);
-        if (mEnhanceButton != null) style(mEnhanceButton, isEnhanced());
+        if (mEnhanceButton != null) style(mEnhanceButton, isListed(KEY_APP_ENHANCE));
         if (mColourButton != null) {
             style(mColourButton, DeviceSettings.getInt(mResolver, KEY_BACK_SCREEN, 0) != 0);
         }

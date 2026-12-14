@@ -25,6 +25,12 @@
  *   hisense_lock_night_start  minutes after midnight (default 1320 = 22:00)
  *   hisense_lock_night_end    minutes after midnight (default 360 = 06:00)
  *   hisense_lock_moon         0 | 1   moon + text during the night pause (default 1)
+ *   hisense_poweroff_image    0 | 1   picture on the e-ink while switched off (default 1)
+ *
+ * Switched off (like stock's "Display after power off"): at ACTION_SHUTDOWN (not for a
+ * restart) the display is turned off, so the composer is in bitmap mode, and a "switched off"
+ * image (the lock picture if one is set) is committed. Shutdown waits for the broadcast
+ * (goAsync) until the composer has drawn it. The e-ink keeps it without power.
  *
  * Notification icons follow Android's lock screen settings for the user in front: none when
  * "notifications on the lock screen" is off (per user / work profile), none of a paused work
@@ -103,10 +109,15 @@ final class LockScreen {
     static final String KEY_NIGHT_START = "hisense_lock_night_start";
     static final String KEY_NIGHT_END = "hisense_lock_night_end";
     static final String KEY_MOON = "hisense_lock_moon";
+    static final String KEY_POWEROFF = "hisense_poweroff_image";
     private static final String[] KEYS = {
         KEY_STYLE, KEY_CLOCK, KEY_NOTIF, KEY_STATUS, KEY_NIGHT, KEY_NIGHT_START,
         KEY_NIGHT_END, KEY_MOON,
     };
+    /** Composer ~2 s per image; then let the shutdown go on. */
+    private static final long SHUTDOWN_DRAW_MS = 3000;
+    /** Never hold the shutdown longer than this (ShutdownThread itself gives up after 10 s). */
+    private static final long SHUTDOWN_MAX_MS = 8000;
 
     private static final int STYLE_WALLPAPER = 0;
     private static final int STYLE_BIG_CLOCK = 1;
@@ -130,6 +141,8 @@ final class LockScreen {
     private int mPictureId = Integer.MIN_VALUE;
     private int mPictureUser = UserHandle.USER_NULL;
     private boolean mTickScheduled;
+    private boolean mShuttingDown;
+    private BroadcastReceiver.PendingResult mShutdownResult;
 
     private final AlarmManager.OnAlarmListener mTick = () -> {
         mTickScheduled = false;
@@ -166,6 +179,13 @@ final class LockScreen {
             }
         }, filter, null, mHandler);
 
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                onShutdown(this);
+            }
+        }, new IntentFilter(Intent.ACTION_SHUTDOWN), null, mHandler);
+
         ContentObserver observer = new ContentObserver(mHandler) {
             @Override
             public void onChange(boolean selfChange, Uri uri) {
@@ -194,6 +214,33 @@ final class LockScreen {
         }
     }
 
+    // ---- switched off -------------------------------------------------------------
+
+    private void onShutdown(BroadcastReceiver receiver) {
+        if (getInt(KEY_POWEROFF, 1) == 0) return;
+        // ShutdownThread sets this before the broadcast: "1..." = restart, "0..." = power off.
+        if (android.os.SystemProperties.get("sys.shutdown.requested", "").startsWith("1")) return;
+        Slog.i(TAG, "shutdown: drawing the switched-off image");
+        mShuttingDown = true;
+        mShutdownResult = receiver.goAsync();
+        mHandler.postDelayed(mFinishShutdown, SHUTDOWN_MAX_MS);
+        mLastKey = null;
+        if (mScreenOff) {
+            update(true);
+        } else {
+            // Display off = composer in bitmap mode; onDisplayState() then draws the image.
+            mPowerManager.goToSleep(android.os.SystemClock.uptimeMillis(),
+                    PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON, 0);
+        }
+    }
+
+    private final Runnable mFinishShutdown = () -> {
+        if (mShutdownResult != null) {
+            mShutdownResult.finish();
+            mShutdownResult = null;
+        }
+    };
+
     /**
      * The e-ink TCON was just woken (colour screen switched off, e.g. by locking): commit the
      * lock image again once the panel is ready, in case it was drawn while the TCON slept.
@@ -221,6 +268,10 @@ final class LockScreen {
 
     private void update(boolean screenJustOff) {
         if (!mScreenOff) return;
+        if (mShuttingDown) {
+            drawSwitchedOff();
+            return;
+        }
         int style = getInt(KEY_STYLE, STYLE_WALLPAPER);
         if (style == STYLE_CURRENT) return; // keep the last frame (stock "Current interface")
         mWakeLock.acquire(WAKE_LOCK_MS);
@@ -242,6 +293,68 @@ final class LockScreen {
         } catch (RuntimeException e) {
             Slog.e(TAG, "lock image failed", e);
         }
+    }
+
+    private void drawSwitchedOff() {
+        cancelTick();
+        if ("off".equals(mLastKey)) return;
+        mWakeLock.acquire(SHUTDOWN_MAX_MS);
+        try {
+            refreshPicture();
+            Bitmap image = renderSwitchedOff();
+            try {
+                if (writeImage(image) && commit()) {
+                    mLastKey = "off";
+                    Slog.i(TAG, "switched-off image committed");
+                }
+            } finally {
+                image.recycle();
+            }
+        } catch (RuntimeException e) {
+            Slog.e(TAG, "switched-off image failed", e);
+        }
+        mHandler.removeCallbacks(mFinishShutdown);
+        mHandler.postDelayed(mFinishShutdown, SHUTDOWN_DRAW_MS);
+    }
+
+    private Bitmap renderSwitchedOff() {
+        Bitmap bmp = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.WHITE);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.BLACK);
+        p.setTextAlign(Paint.Align.CENTER);
+        Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
+        Typeface regular = Typeface.create("sans-serif", Typeface.NORMAL);
+        if (mPicture != null) {
+            c.drawBitmap(mPicture, 0, 0, null);
+            Paint card = new Paint(Paint.ANTI_ALIAS_FLAG);
+            card.setColor(Color.WHITE);
+            c.drawRect(0, 1420, WIDTH, HEIGHT, card);
+            p.setTypeface(light);
+            p.setTextSize(64);
+            c.drawText("Switched off", WIDTH / 2f, 1520, p);
+            p.setTypeface(regular);
+            p.setTextSize(36);
+            c.drawText("Hold the power button to switch on", WIDTH / 2f, 1590, p);
+            return bmp;
+        }
+        // Power symbol: an open ring with a bar.
+        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ring.setColor(Color.BLACK);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(18);
+        ring.setStrokeCap(Paint.Cap.ROUND);
+        float cx = WIDTH / 2f, cy = 640, r = 120;
+        c.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), -60, 300, false, ring);
+        c.drawLine(cx, cy - r - 30, cx, cy - 10, ring);
+        p.setTypeface(light);
+        p.setTextSize(72);
+        c.drawText("Switched off", WIDTH / 2f, 940, p);
+        p.setTypeface(regular);
+        p.setTextSize(40);
+        c.drawText("Hold the power button to switch on", WIDTH / 2f, 1010, p);
+        return bmp;
     }
 
     // ---- what to show -------------------------------------------------------------

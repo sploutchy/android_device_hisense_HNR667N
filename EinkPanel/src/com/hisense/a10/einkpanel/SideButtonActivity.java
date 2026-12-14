@@ -6,26 +6,21 @@
 
 package com.hisense.a10.einkpanel;
 
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.os.Bundle;
-import android.provider.Settings;
-import android.view.View;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+
+import androidx.fragment.app.Fragment;
+import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
+import androidx.preference.PreferenceScreen;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public final class SideButtonActivity extends Activity {
+public final class SideButtonActivity extends SettingsPage {
     static final String[] ACTIONS = {
         "refresh", "panel", "mode_cycle", "clear_smooth", "light_toggle", "screen_switch",
         "page_up", "page_down", "play_pause", "previous", "next", "back",
@@ -45,62 +40,84 @@ public final class SideButtonActivity extends Activity {
     };
     private static final String KEY_APP = "hisense_key_app";
 
-    private ContentResolver mResolver;
-    private LinearLayout mList;
-
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        mResolver = getContentResolver();
-        setTitle("Side button");
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.WHITE);
-        mList = new LinearLayout(this);
-        mList.setOrientation(LinearLayout.VERTICAL);
-        mList.setPadding(dp(20), dp(12), dp(20), dp(12));
-        scroll.addView(mList);
-        setContentView(scroll);
-        rebuild();
+    protected Fragment createFragment() {
+        return new SideButtonFragment();
     }
 
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    private void rebuild() {
-        mList.removeAllViews();
-        for (String[] press : PRESSES) {
-            String current = get(press[0], press[2]);
-            String summary = nameOf(current);
-            if ("app".equals(current)) summary += ": " + appLabel(get(KEY_APP, null));
-            mList.addView(item(press[1], summary, v -> chooseAction(press)));
+    public static final class SideButtonFragment extends Screen {
+        @Override
+        protected void build(PreferenceScreen screen) {
+            PreferenceCategory presses = category(screen, "Presses");
+            for (String[] press : PRESSES) {
+                String current = get(press[0], press[2]);
+                String summary = nameOf(current);
+                if ("app".equals(current)) summary += ": " + appLabel(get(KEY_APP, null));
+                item(presses, press[1], summary, () -> chooseAction(press));
+            }
+            PreferenceCategory app = category(screen, "Launch app");
+            String pkg = get(KEY_APP, null);
+            Preference p = item(app, "App for \"Launch app\"", appLabel(pkg), this::chooseApp);
+            if (pkg != null) {
+                try {
+                    p.setIcon(ctx().getPackageManager().getApplicationIcon(pkg));
+                    p.setIconSpaceReserved(true);
+                } catch (PackageManager.NameNotFoundException ignored) {
+                }
+            }
         }
-        mList.addView(item("App for \"Launch app\"", appLabel(get(KEY_APP, null)),
-                v -> chooseApp()));
-    }
 
-    private View item(String title, String summary, View.OnClickListener l) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(14), 0, dp(14));
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(20);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.BLACK);
-        TextView s = new TextView(this);
-        s.setText(summary);
-        s.setTextSize(16);
-        s.setTextColor(Color.BLACK);
-        box.addView(t);
-        box.addView(s);
-        box.setOnClickListener(l);
-        return box;
-    }
+        private String get(String key, String def) {
+            String v = DeviceSettings.getString(mResolver, key);
+            return v != null ? v : def;
+        }
 
-    private String get(String key, String def) {
-        String v = DeviceSettings.getString(mResolver, key);
-        return v != null ? v : def;
+        private void chooseAction(String[] press) {
+            String current = get(press[0], press[2]);
+            int checked = 0;
+            for (int i = 0; i < ACTIONS.length; i++) if (ACTIONS[i].equals(current)) checked = i;
+            new AlertDialog.Builder(ctx())
+                    .setTitle(press[1])
+                    .setSingleChoiceItems(ACTION_NAMES, checked, (d, which) -> {
+                        DeviceSettings.putString(mResolver, press[0], ACTIONS[which]);
+                        d.dismiss();
+                        if ("app".equals(ACTIONS[which]) && get(KEY_APP, null) == null) {
+                            chooseApp();
+                        }
+                        rebuild();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
+
+        private void chooseApp() {
+            PackageManager pm = ctx().getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> apps = new ArrayList<>(pm.queryIntentActivities(main, 0));
+            Collections.sort(apps, (a, b) -> a.loadLabel(pm).toString()
+                    .compareToIgnoreCase(b.loadLabel(pm).toString()));
+            String[] labels = new String[apps.size()];
+            for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).loadLabel(pm).toString();
+            new AlertDialog.Builder(ctx())
+                    .setTitle("Launch app")
+                    .setItems(labels, (d, which) -> {
+                        DeviceSettings.putString(mResolver, KEY_APP,
+                                apps.get(which).activityInfo.packageName);
+                        rebuild();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
+
+        private String appLabel(String pkg) {
+            if (pkg == null) return "Not set";
+            try {
+                PackageManager pm = ctx().getPackageManager();
+                return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+            } catch (PackageManager.NameNotFoundException e) {
+                return pkg;
+            }
+        }
     }
 
     private static String nameOf(String action) {
@@ -108,50 +125,5 @@ public final class SideButtonActivity extends Activity {
             if (ACTIONS[i].equals(action)) return ACTION_NAMES[i];
         }
         return action;
-    }
-
-    private void chooseAction(String[] press) {
-        String current = get(press[0], press[2]);
-        int checked = 0;
-        for (int i = 0; i < ACTIONS.length; i++) if (ACTIONS[i].equals(current)) checked = i;
-        new AlertDialog.Builder(this)
-                .setTitle(press[1])
-                .setSingleChoiceItems(ACTION_NAMES, checked, (d, which) -> {
-                    DeviceSettings.putString(mResolver, press[0], ACTIONS[which]);
-                    d.dismiss();
-                    if ("app".equals(ACTIONS[which]) && get(KEY_APP, null) == null) {
-                        chooseApp();
-                    }
-                    rebuild();
-                })
-                .show();
-    }
-
-    private void chooseApp() {
-        PackageManager pm = getPackageManager();
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = new ArrayList<>(pm.queryIntentActivities(main, 0));
-        Collections.sort(apps, (a, b) -> a.loadLabel(pm).toString()
-                .compareToIgnoreCase(b.loadLabel(pm).toString()));
-        String[] labels = new String[apps.size()];
-        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).loadLabel(pm).toString();
-        new AlertDialog.Builder(this)
-                .setTitle("Launch app")
-                .setItems(labels, (d, which) -> {
-                    DeviceSettings.putString(mResolver, KEY_APP,
-                            apps.get(which).activityInfo.packageName);
-                    rebuild();
-                })
-                .show();
-    }
-
-    private String appLabel(String pkg) {
-        if (pkg == null) return "not set";
-        try {
-            PackageManager pm = getPackageManager();
-            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
-        } catch (PackageManager.NameNotFoundException e) {
-            return pkg;
-        }
     }
 }
