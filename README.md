@@ -56,6 +56,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Requirement | Status |
 |---|---|
 | `userdebug` build, SELinux enforcing, no root (su) shipped, Play Integrity not altered | ✅ |
+| Play Integrity, with Google apps installed by the user | ❌ No verdict, not even basic: the phone's secure hardware has no attestation key (apparently never provisioned for this market), which a ROM cannot fix without spoofing. Apps that need it fail, e.g. Google Wallet payments |
 | Updates through the LineageOS Updater, LineageOS Recovery | ❌ Not yet: beta releases are for DSU only |
 | Kernel built from source | ❌ Stock kernel (Hisense has not released the source yet) |
 | Stability (no reboots, freezes or stuck screen) | ✅ (24 h run without reboot or freeze) |
