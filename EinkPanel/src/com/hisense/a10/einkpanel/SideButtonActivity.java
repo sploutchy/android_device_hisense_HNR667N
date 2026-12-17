@@ -23,14 +23,14 @@ import java.util.List;
 public final class SideButtonActivity extends SettingsPage {
     static final String[] ACTIONS = {
         "refresh", "panel", "mode_cycle", "clear_smooth", "light_toggle", "screen_switch",
-        "page_up", "page_down", "play_pause", "previous", "next", "back",
-        "assistant", "app", "none",
+        "airplane", "wifi_hotspot", "page_up", "page_down", "play_pause", "previous", "next",
+        "back", "assistant", "app", "none",
     };
     static final String[] ACTION_NAMES = {
         "Refresh screen", "E-ink panel", "Clear/Balanced/Smooth/Speed mode switch",
         "Clear/Smooth mode switch", "Front light on/off", "Switch e-ink / colour screen",
-        "Page up", "Page down", "Play/Pause music", "Previous track", "Next track", "Go back",
-        "Voice assistant", "Launch app", "None",
+        "Airplane mode on/off", "Wi-Fi + hotspot on/off", "Page up", "Page down",
+        "Play/Pause music", "Previous track", "Next track", "Go back", "Voice assistant", "Launch app", "None",
     };
 
     private static final String[][] PRESSES = {

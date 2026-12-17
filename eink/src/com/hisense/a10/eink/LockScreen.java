@@ -47,6 +47,7 @@ package com.hisense.a10.eink;
 import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.WallpaperManager;
+import android.app.admin.DevicePolicyManager;
 import android.app.INotificationManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -185,6 +186,19 @@ final class LockScreen {
                 onShutdown(this);
             }
         }, new IntentFilter(Intent.ACTION_SHUTDOWN), null, mHandler);
+
+        // Clock set back or time zone changed: the scheduled tick would wait for the old
+        // time, so redraw now (update() schedules the next tick from the new time).
+        IntentFilter timeFilter = new IntentFilter(Intent.ACTION_TIME_CHANGED);
+        timeFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!mScreenOff) return;
+                mLastKey = null;
+                update(false);
+            }
+        }, timeFilter, null, mHandler);
 
         ContentObserver observer = new ContentObserver(mHandler) {
             @Override
@@ -521,8 +535,15 @@ final class LockScreen {
     }
 
     private boolean showsOnLockScreen(int user) {
-        return Settings.Secure.getIntForUser(mResolver,
-                Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS, 1, user) != 0;
+        if (Settings.Secure.getIntForUser(mResolver,
+                Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS, 1, user) == 0) {
+            return false;
+        }
+        // A device or work-profile admin may forbid notifications on the lock screen
+        // (as SystemUI's NotificationLockscreenUserManager checks).
+        DevicePolicyManager dpm = mContext.getSystemService(DevicePolicyManager.class);
+        return dpm == null || (dpm.getKeyguardDisabledFeatures(null, user)
+                & DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS) == 0;
     }
 
     /**

@@ -14,7 +14,7 @@
  *   hisense_key_app     package launched by the "app" action
  *
  * Actions: none, refresh, panel, mode_cycle, clear_smooth, light_toggle, screen_switch,
- * page_up, page_down, play_pause, previous, next, back, assistant, app.
+ * airplane, wifi_hotspot, page_up, page_down, play_pause, previous, next, back, assistant, app.
  * With the screen off the key is passed on unchanged.
  */
 
@@ -23,6 +23,8 @@ package com.hisense.a10.eink;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.wifi.WifiManager;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputManagerGlobal;
 import android.media.AudioManager;
@@ -62,6 +64,10 @@ public final class KeyHandler implements DeviceKeyHandler {
     private boolean mLongPressFired;
     private boolean mClickPending;
 
+    // What the "wifi_hotspot" action switched off, to switch it back on next time.
+    private boolean mWifiWasOn;
+    private boolean mHotspotWasOn;
+
     private final Runnable mLongPress = () -> {
         mLongPressFired = true;
         if (isInteractive()) run(action(KEY_LONG, DEFAULT_LONG));
@@ -83,16 +89,28 @@ public final class KeyHandler implements DeviceKeyHandler {
         if (!isInteractive()) {
             // Screen went off during a press: drop pending actions, they would run with the
             // screen off.
-            cancelPending();
+            mHandler.post(this::cancelPending);
             return event;
         }
+        // The click state belongs to the main thread, where the timers run: handle the
+        // press there too (this method runs on the input thread).
+        final int action = event.getAction();
+        final int repeatCount = event.getRepeatCount();
+        mHandler.post(() -> onKey(action, repeatCount));
+        return null; // consumed
+    }
 
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (event.getRepeatCount() == 0) {
+    private void onKey(int keyAction, int repeatCount) {
+        if (!isInteractive()) {
+            cancelPending();
+            return;
+        }
+        if (keyAction == KeyEvent.ACTION_DOWN) {
+            if (repeatCount == 0) {
                 mLongPressFired = false;
                 mHandler.postDelayed(mLongPress, LONG_PRESS_MS);
             }
-        } else if (event.getAction() == KeyEvent.ACTION_UP) {
+        } else if (keyAction == KeyEvent.ACTION_UP) {
             mHandler.removeCallbacks(mLongPress);
             if (!mLongPressFired) {
                 String doubleAction = action(KEY_DOUBLE, DEFAULT_DOUBLE);
@@ -109,7 +127,6 @@ public final class KeyHandler implements DeviceKeyHandler {
                 }
             }
         }
-        return null; // consumed
     }
 
     private boolean isInteractive() {
@@ -151,6 +168,12 @@ public final class KeyHandler implements DeviceKeyHandler {
             case "screen_switch":
                 if (service != null) service.toggleColourScreen();
                 break;
+            case "airplane":
+                toggleAirplaneMode();
+                break;
+            case "wifi_hotspot":
+                toggleWifiAndHotspot();
+                break;
             case "page_up":
                 injectKey(KeyEvent.KEYCODE_PAGE_UP);
                 break;
@@ -181,6 +204,55 @@ public final class KeyHandler implements DeviceKeyHandler {
             case "none":
             default:
                 break;
+        }
+    }
+
+    // As the Quick Settings tile does: ConnectivityManager switches the radios and broadcasts.
+    private void toggleAirplaneMode() {
+        boolean on = Settings.Global.getInt(mContext.getContentResolver(),
+                Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+        ConnectivityManager cm = mContext.getSystemService(ConnectivityManager.class);
+        if (cm == null) return;
+        try {
+            cm.setAirplaneMode(!on);
+            Slog.i(TAG, "airplane mode " + (on ? "off" : "on"));
+        } catch (RuntimeException e) {
+            Slog.e(TAG, "cannot switch airplane mode", e);
+        }
+    }
+
+    // If Wi-Fi or the hotspot is on, switch both off and remember which were on; otherwise
+    // switch those back on (Wi-Fi alone if nothing is remembered).
+    @SuppressWarnings("deprecation")
+    private void toggleWifiAndHotspot() {
+        WifiManager wm = mContext.getSystemService(WifiManager.class);
+        ConnectivityManager cm = mContext.getSystemService(ConnectivityManager.class);
+        if (wm == null || cm == null) return;
+        try {
+            boolean wifiOn = wm.isWifiEnabled();
+            boolean hotspotOn = wm.isWifiApEnabled();
+            if (wifiOn || hotspotOn) {
+                mWifiWasOn = wifiOn;
+                mHotspotWasOn = hotspotOn;
+                if (hotspotOn) cm.stopTethering(ConnectivityManager.TETHERING_WIFI);
+                if (wifiOn) wm.setWifiEnabled(false);
+                Slog.i(TAG, "wifi/hotspot off (wifi " + wifiOn + ", hotspot " + hotspotOn + ")");
+            } else {
+                boolean wifi = mWifiWasOn || !mHotspotWasOn;
+                if (wifi) wm.setWifiEnabled(true);
+                if (mHotspotWasOn) {
+                    cm.startTethering(ConnectivityManager.TETHERING_WIFI, false,
+                            new ConnectivityManager.OnStartTetheringCallback() {
+                                @Override
+                                public void onTetheringFailed() {
+                                    Slog.w(TAG, "hotspot did not start");
+                                }
+                            }, mHandler);
+                }
+                Slog.i(TAG, "wifi/hotspot on (wifi " + wifi + ", hotspot " + mHotspotWasOn + ")");
+            }
+        } catch (RuntimeException e) {
+            Slog.e(TAG, "cannot switch wifi/hotspot", e);
         }
     }
 

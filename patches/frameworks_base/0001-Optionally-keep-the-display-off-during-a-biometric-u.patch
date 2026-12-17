@@ -78,7 +78,7 @@ index e0bc1ec0e..607702c8c 100644
 +         (keep below config_keyguardDrawnTimeout). -->
 +    <bool name="config_holdScreenOnForFaceAuth">false</bool>
 +    <integer name="config_holdScreenOnFaceStartMs">400</integer>
-+    <integer name="config_holdScreenOnFaceMaxMs">2000</integer>
++    <integer name="config_holdScreenOnFaceMaxMs">800</integer>
 +    <!-- With config_holdScreenOnForFaceAuth: when face unlock does not succeed during the hold,
 +         show the PIN/pattern/password bouncer (drawn before the display comes on) instead of
 +         the keyguard. -->

@@ -322,14 +322,20 @@ public final class EinkService extends SystemService {
 
     /** Front light off/on (brightness setting unchanged), persisted for the panel. */
     void toggleFrontLight() {
-        mHandler.post(() -> Settings.System.putIntForUser(getContext().getContentResolver(),
-                KEY_LIGHT_OFF, mLightOff ? 0 : 1, UserHandle.USER_SYSTEM));
+        mHandler.post(() -> toggleSetting(KEY_LIGHT_OFF));
     }
 
     /** Side button / panel: switch between e-ink and colour screen. */
     void toggleColourScreen() {
-        mHandler.post(() -> Settings.System.putIntForUser(getContext().getContentResolver(),
-                KEY_BACK_SCREEN, mColourActive ? 0 : 1, UserHandle.USER_SYSTEM));
+        mHandler.post(() -> toggleSetting(KEY_BACK_SCREEN));
+    }
+
+    // Flip the stored setting itself, not the state its observer applied: two quick presses
+    // would otherwise both see the old state and write the same value.
+    private void toggleSetting(String key) {
+        ContentResolver cr = getContext().getContentResolver();
+        int current = Settings.System.getIntForUser(cr, key, 0, UserHandle.USER_SYSTEM);
+        Settings.System.putIntForUser(cr, key, current != 0 ? 0 : 1, UserHandle.USER_SYSTEM);
     }
 
     private void applyColourScreen() {
@@ -369,6 +375,7 @@ public final class EinkService extends SystemService {
         mHandler.removeCallbacks(mDetachPoll);
         if (on) mHandler.postDelayed(mDetachPoll, DETACH_POLL_MS);
         Slog.i(TAG, "colour screen " + (on ? "active" : "off"));
+        copyColourStateToOtherUsers(on);
         // Back on the e-ink (also after a detach, when the bridge may not answer): TCON awake,
         // touch on.
         if (!on) {
@@ -381,6 +388,22 @@ public final class EinkService extends SystemService {
             // full refresh once the TCON is awake again.
             mHandler.removeCallbacks(mClearAfterWake);
             mHandler.postDelayed(mClearAfterWake, CLEAR_AFTER_WAKE_MS);
+        }
+    }
+
+    // Apps read hisense_back_screen for their own user (Aperture flips its preview while the
+    // colour screen is active); the device-wide value lives in the owner's settings, so
+    // give every other user a copy. Unchanged values are not rewritten (no observer loop).
+    private void copyColourStateToOtherUsers(boolean on) {
+        android.os.UserManager um = getContext().getSystemService(android.os.UserManager.class);
+        if (um == null) return;
+        ContentResolver cr = getContext().getContentResolver();
+        int value = on ? 1 : 0;
+        for (android.content.pm.UserInfo user : um.getAliveUsers()) {
+            if (user.id == UserHandle.USER_SYSTEM) continue;
+            if (Settings.System.getIntForUser(cr, KEY_BACK_SCREEN, 0, user.id) != value) {
+                Settings.System.putIntForUser(cr, KEY_BACK_SCREEN, value, user.id);
+            }
         }
     }
 
@@ -597,6 +620,24 @@ public final class EinkService extends SystemService {
             }
         }, mHandler, DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS
                 | DisplayManager.EVENT_TYPE_DISPLAY_STATE);
+        // Colour screen: SystemUI asks "mirror this display?" for every new external display.
+        // Only the colour screen connects while we have just powered it (it shares the
+        // DisplayPort with USB-C, so no monitor can be attached at the same time): enable it
+        // ourselves before SystemUI's 200 ms debounce shows the dialog. Monitors still ask.
+        mDisplayManager.registerDisplayListener(new DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int displayId) {}
+            @Override public void onDisplayRemoved(int displayId) {}
+            @Override public void onDisplayChanged(int displayId) {}
+            @Override public void onDisplayConnected(int displayId) {
+                if (!mColourActive || displayId == Display.DEFAULT_DISPLAY) return;
+                Slog.i(TAG, "colour screen connected as display " + displayId + ", enabling");
+                try {
+                    mDisplayManager.enableConnectedDisplay(displayId);
+                } catch (RuntimeException e) {
+                    Slog.w(TAG, "could not enable display " + displayId, e);
+                }
+            }
+        }, mHandler, 0, DisplayManager.PRIVATE_EVENT_TYPE_DISPLAY_CONNECTION_CHANGED);
         // Screen on/off: the front light follows interactivity, not only the display state.
         android.content.IntentFilter filter = new android.content.IntentFilter();
         filter.addAction(android.content.Intent.ACTION_SCREEN_ON);

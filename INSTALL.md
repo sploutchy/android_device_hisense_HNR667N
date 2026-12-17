@@ -23,20 +23,43 @@
 3. `adb shell am start-activity -n com.android.dynsystem/com.android.dynsystem.VerificationActivity -a android.os.image.action.START_INSTALL -d file:///storage/emulated/0/Download/gsi.zip --el KEY_USERDATA_SIZE 8589934592`
 4. Confirm on the phone, then "Restart" in the notification. A normal reboot returns to stock.
 
-## Permanent install (slot a) `WRITE`
+## Permanent install (slot a) `WRITE` — experimental
 
-Wipes your data (new system, new encryption).
+Replaces the stock Android on slot a and **wipes your data** (new system, new encryption). Only the maintainer's
+own build has been installed this way so far; please report how it went.
 
-1. Hard reboot into fastboot: power off, hold **Volume down + Power**. `fastboot getvar current-slot` must say `a`.
-2. `fastboot reboot fastboot` (fastbootd), then `fastboot flash system system.img`.
-3. `fastboot reboot bootloader`, then `fastboot flash vbmeta_system_a vbmeta_system.img`.
-4. `fastboot -w`, then `fastboot reboot`.
+**Before you start**
+- Test the same release with DSU first.
+- Keep your own copies of the stock build 105 images you will need to go back: `system` (from the stock
+  `super` image) and `vbmeta_system`. Without them there is no way back to stock.
+- `init_boot` must be stock (no Magisk). If you patched it, flash your stock `init_boot_a` first.
+- Battery above 50 %, colour back screen (Ultra) detached.
+- From the release: the DSU zip (unzip it: it contains `system.img`), `vbmeta_system.img` and `SHA256SUMS`.
+  Check them with `sha256sum -c SHA256SUMS` before you unzip.
+
+**Steps**
+1. `adb reboot bootloader`, or with the keys: phone off, USB unplugged, hold **Volume up**, plug the USB cable
+   in and keep holding about 15 seconds. The e-ink screen shows nothing in fastboot; check with
+   `fastboot devices`. `fastboot getvar current-slot` must say `a`; if not, stop.
+2. `fastboot reboot fastboot` (fastbootd; `fastboot getvar is-userspace` says `yes`), then
+   `fastboot flash system system.img`. This writes the logical `system_a`.
+3. `fastboot reboot bootloader` (`is-userspace` says `no`), then
+   `fastboot flash vbmeta_system_a vbmeta_system.img`. A "Failed to fetch … super" message before the
+   flash is harmless.
+4. `fastboot -w`, then `fastboot reboot`. The phone may start in stock recovery with "Can't load Android
+   system" (fastboot cannot format `metadata` on this phone): choose **Factory data reset**, then it boots.
+   The first boot takes a few minutes.
+
+Only ever slot a: never `--slot=all`, never `--set-active`, never relock the bootloader.
 
 ## Back to stock `WRITE`
 
-Flash your own backed-up stock `system` (fastbootd) and `vbmeta_system_a` (bootloader), then `fastboot -w`.
+Flash your own stock `system` (fastbootd, step 2) and stock `vbmeta_system` (bootloader, step 3), then
+`fastboot -w` and reboot (factory reset in recovery if asked).
 
 ## Updates
 
-Flash the new `system.img` and `vbmeta_system.img` the same way (steps 1–3, without `-w`). Do not use the
-LineageOS Updater (it would write to slot b).
+Flash the new release's `system.img` and `vbmeta_system.img` with steps 1–3 and reboot, **without**
+`fastboot -w`: your data stays. This works between releases from this page (same signing keys); switching to
+or from a build you made yourself needs the wipe. Do not use the LineageOS Updater (it would write to slot b;
+it is left out of these builds).

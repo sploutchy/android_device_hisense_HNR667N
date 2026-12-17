@@ -148,8 +148,14 @@ public final class LockScreenActivity extends SettingsPage {
                     }
                     BitmapFactory.Options opts = new BitmapFactory.Options();
                     opts.inSampleSize = 1;
-                    while (bounds.outWidth / (opts.inSampleSize * 2) >= 824
-                            && bounds.outHeight / (opts.inSampleSize * 2) >= 1648) {
+                    // Shrink while it still covers the panel, and always below ~4 panels of
+                    // pixels: a long panorama never covers the panel but would not fit in
+                    // memory at full size.
+                    while ((bounds.outWidth / (opts.inSampleSize * 2) >= 824
+                                    && bounds.outHeight / (opts.inSampleSize * 2) >= 1648)
+                            || (long) (bounds.outWidth / opts.inSampleSize)
+                                    * (bounds.outHeight / opts.inSampleSize)
+                                    > 4L * 824 * 1648) {
                         opts.inSampleSize *= 2;
                     }
                     Bitmap bmp;
@@ -162,6 +168,8 @@ public final class LockScreenActivity extends SettingsPage {
                     bmp.recycle();
                 } catch (java.io.IOException | RuntimeException e) {
                     error = e.getMessage();
+                } catch (OutOfMemoryError e) {
+                    error = "picture too large";
                 }
                 final String err = error;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {

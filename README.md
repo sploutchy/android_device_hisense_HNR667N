@@ -57,7 +57,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 |---|---|
 | `userdebug` build, SELinux enforcing, no root (su) shipped, Play Integrity not altered | ✅ |
 | Play Integrity, with Google apps installed by the user | ❌ No verdict, not even basic: the phone's secure hardware has no attestation key (apparently never provisioned for this market), which a ROM cannot fix without spoofing. Apps that need it fail, e.g. Google Wallet payments |
-| Updates through the LineageOS Updater, LineageOS Recovery | ❌ Not yet: beta releases are for DSU only |
+| Updates through the LineageOS Updater, LineageOS Recovery | ❌ Not yet: a permanent install is updated with fastboot (see [INSTALL.md](INSTALL.md)) |
 | Kernel built from source | ❌ Stock kernel (Hisense has not released the source yet) |
 | Stability (no reboots, freezes or stuck screen) | ✅ (24 h run without reboot or freeze) |
 
@@ -67,7 +67,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 |---|---|
 | E-ink refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
 | E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
-| Side button (click / double / long press, configurable), e-ink quick panel | ✅ Works |
+| Side button (click / double / long press, configurable: refresh, modes, front light, colour screen, airplane mode, Wi-Fi + hotspot, media, apps…), e-ink quick panel | ✅ Works (airplane mode and Wi-Fi + hotspot actions: 🧪 needs more testing) |
 | Front light (warm/cold, brightness slider) | ✅ Works |
 | E-ink page in Settings → Display (default mode, apps with their own mode, side button, lock screen) | ✅ Works |
 | Refresh when switching apps, front light for calls, picture when switched off | 🧪 Needs more testing |
@@ -83,8 +83,9 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 
 ## Downloads
 
-Releases are published under [Releases](../../releases) with SHA-256 checksums. **Beta releases are for DSU
-only** (try LineageOS without touching your partitions, see [INSTALL.md](INSTALL.md)).
+Releases are published under [Releases](../../releases) with SHA-256 checksums. Try each release with DSU
+first (LineageOS without touching your partitions). From Beta 7 on, a release can also be installed
+permanently on slot a; this is **experimental**. See [INSTALL.md](INSTALL.md) for both.
 
 ## Support the project
 

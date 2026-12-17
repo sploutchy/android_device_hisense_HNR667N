@@ -14,12 +14,14 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class BootReceiver extends BroadcastReceiver {
     private static final String TAG = "QcrilUiReady";
@@ -35,9 +37,11 @@ public class BootReceiver extends BroadcastReceiver {
     private static final int QCRIL_EVT_HOOK_SET_ATEL_UI_STATUS = 0x8001a;
     private static final String OEM_HOOK_TAG = "QOEMHOOK";
 
-    // Keep well inside the broadcast's ~10 s goAsync() budget.
+    // Keep well inside the broadcast's ~10 s goAsync() budget, for all SIMs together and
+    // including the time the tunnel service takes to connect.
     private static final int ATTEMPTS = 4;
     private static final long RETRY_DELAY_MS = 2000;
+    private static final long BUDGET_MS = 8000;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -49,15 +53,17 @@ public class BootReceiver extends BroadcastReceiver {
         HandlerThread thread = new HandlerThread(TAG);
         thread.start();
         final Handler handler = new Handler(thread.getLooper());
+        final long deadline = SystemClock.uptimeMillis() + BUDGET_MS;
+        final AtomicBoolean done = new AtomicBoolean();
 
         ServiceConnection conn = new ServiceConnection() {
             @Override
             public void onServiceConnected(ComponentName name, IBinder binder) {
                 handler.post(() -> {
                     for (int phone = 0; phone < phones; phone++) {
-                        sendUiReady(binder, phone);
+                        sendUiReady(binder, phone, deadline);
                     }
-                    finish(app, this, result, thread);
+                    finish(app, this, result, thread, done);
                 });
             }
 
@@ -78,11 +84,18 @@ public class BootReceiver extends BroadcastReceiver {
             Log.e(TAG, "qcrilmsgtunnel not available, incoming SMS will not work");
             thread.quitSafely();
             result.finish();
+            return;
         }
+        // The tunnel never connected: give up instead of overrunning the broadcast.
+        handler.postAtTime(() -> {
+            if (!done.get()) Log.e(TAG, "qcrilmsgtunnel did not connect in time");
+            finish(app, conn, result, thread, done);
+        }, deadline);
     }
 
     private static void finish(Context app, ServiceConnection conn, PendingResult result,
-            HandlerThread thread) {
+            HandlerThread thread, AtomicBoolean done) {
+        if (!done.compareAndSet(false, true)) return;
         try {
             app.unbindService(conn);
         } catch (IllegalArgumentException ignored) {
@@ -91,7 +104,7 @@ public class BootReceiver extends BroadcastReceiver {
         result.finish();
     }
 
-    private static void sendUiReady(IBinder tunnel, int phone) {
+    private static void sendUiReady(IBinder tunnel, int phone, long deadline) {
         byte[] request = buildRequest(QCRIL_EVT_HOOK_SET_ATEL_UI_STATUS, new byte[] {1});
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             int ret = send(tunnel, request, phone);
@@ -101,6 +114,11 @@ public class BootReceiver extends BroadcastReceiver {
             }
             Log.w(TAG, "ATEL UI ready for phone " + phone + " failed (ret " + ret
                     + "), attempt " + attempt + "/" + ATTEMPTS);
+            // No wait after the last attempt, nor one that would end past the budget.
+            if (attempt == ATTEMPTS
+                    || SystemClock.uptimeMillis() + RETRY_DELAY_MS > deadline) {
+                return;
+            }
             try {
                 Thread.sleep(RETRY_DELAY_MS);
             } catch (InterruptedException e) {

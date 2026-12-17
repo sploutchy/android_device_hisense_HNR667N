@@ -67,3 +67,40 @@ m -j8 systemimage                  # then zip -0 system.img for DSU
 ```
 
 Quick iteration: `m EinkPanel` + `adb install -r` updates the panel app without a new image.
+
+## Google apps for your own build (MindTheGapps)
+
+Builds with Google apps are for your own phone only: Google's apps may not be redistributed, so releases here
+never contain them, and there is no custom recovery to add them later.
+
+```
+git clone -b baklava https://gitlab.com/MindTheGapps/vendor_gapps.git ~/android/lineage/vendor/gapps
+cd ~/android/lineage && source build/envsetup.sh
+export WITH_GMS=true               # device.mk then inherits vendor/gapps/arm64/arm64-vendor.mk
+lunch lineage_HNR667N-bp4a-userdebug
+m -j8 systemimage
+```
+
+Sign it with your own release keys if you want to install it permanently and update it later without a wipe
+(updates need the same keys). Changing environment variables such as `WITH_GMS` reconfigures the build; the
+next build takes longer.
+
+## vbmeta_system.img for a permanent install
+
+The stock `vbmeta` chains `vbmeta_system` to the public AOSP test key, so a new `vbmeta_system.img` that
+describes your `system.img` can be signed with that key. The other descriptors come from your own stock
+build 105 images (`product_a`, `system_ext_a`, `pvmfw_a`, unchanged); the rollback index is the stock value:
+
+```
+H=~/android/lineage/out/host/linux-x86/bin
+KEY=~/android/lineage/external/avb/test/data/testkey_rsa2048.pem
+$H/avbtool make_vbmeta_image --output vbmeta_system.img \
+  --algorithm SHA256_RSA2048 --key $KEY --rollback_index 1764892800 \
+  --include_descriptors_from_image <out>/system.img \
+  --include_descriptors_from_image <stock>/product_a.img \
+  --include_descriptors_from_image <stock>/system_ext_a.img \
+  --include_descriptors_from_image <stock>/pvmfw_a.img
+```
+
+Check it with `avbtool verify_image --image vbmeta_system.img --key $KEY`, with `system.img`, `product.img`,
+`system_ext.img` and `pvmfw.img` next to it.

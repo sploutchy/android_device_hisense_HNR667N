@@ -38,10 +38,8 @@ PRODUCT_MANUFACTURER_FOR_ATTESTATION := Hisense
 PRODUCT_MODEL_FOR_ATTESTATION := HNR667N
 PRODUCT_NAME_FOR_ATTESTATION := HNR667N
 
-# Colour screen: it is only powered when the user switches to it (EinkService), so
-# mirror it at once instead of asking "mirror display?" every time.
-PRODUCT_SYSTEM_PROPERTIES += \
-    persist.sysui.disable_mirroring_confirmation_dialog=true
+# Colour screen: EinkService enables it itself when it connects, so SystemUI's "mirror this
+# display?" dialog only appears for other external displays (monitors, capture devices).
 
 # Video recording: Hisense disables UBWC in gralloc for the e-ink panel
 # (init.qcom.early_boot.sh: vendor.gralloc.disable_ubwc 1), but the video encoder still
