@@ -67,7 +67,7 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 |---|---|
 | E-ink refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
 | E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
-| Side button (click / double / long press, configurable: refresh, modes, front light, colour screen, airplane mode, Wi-Fi + hotspot, media, apps…), e-ink quick panel | ✅ Works (airplane mode and Wi-Fi + hotspot actions: 🧪 needs more testing) |
+| Side button (click / double / long press, configurable: refresh, modes, front light, colour screen, airplane mode, Wi-Fi + hotspot, media, apps…), e-ink quick panel | ✅ Works |
 | Front light (warm/cold, brightness slider) | ✅ Works |
 | E-ink page in Settings → Display (default mode, apps with their own mode, side button, lock screen) | ✅ Works |
 | Refresh when switching apps, front light for calls, picture when switched off | 🧪 Needs more testing |
