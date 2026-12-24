@@ -1,0 +1,22 @@
+# LineageOS Charging control on the system side (health/ChargingControl.cpp): a small
+# system_ext daemon that serves vendor.lineage.health.IChargingControl/default and writes
+# /sys/debug_control/charging_stopped. LineageOS labels the service only in its vendor policy,
+# which the stock vendor does not have, so it gets its own type here.
+type hisense_health, domain, coredomain;
+type hisense_health_exec, system_file_type, exec_type, file_type;
+type hisense_health_service, service_manager_type;
+init_daemon_domain(hisense_health)
+
+binder_use(hisense_health)
+add_service(hisense_health, hisense_health_service)
+
+# The folder itself carries the stock vendor's own label (vendor genfscon "/debug_control"), only the
+# files in it have ours. The type exists only in the vendor policy, so it is declared here as well
+# (init merges duplicate declarations).
+type sysfs_debug, fs_type, sysfs_type;
+allow hisense_health sysfs_debug:dir search;
+allow hisense_health sysfs_debug_control:file rw_file_perms;
+
+# LineageOS's HealthInterfaceService in system_server is the client.
+allow system_server hisense_health_service:service_manager find;
+binder_call(system_server, hisense_health)

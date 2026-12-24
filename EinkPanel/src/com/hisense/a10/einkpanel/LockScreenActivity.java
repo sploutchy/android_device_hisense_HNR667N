@@ -7,13 +7,11 @@
 package com.hisense.a10.einkpanel;
 
 import android.app.AlertDialog;
-import android.app.TimePickerDialog;
 import android.app.WallpaperManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.format.DateFormat;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -32,6 +30,16 @@ public final class LockScreenActivity extends SettingsPage {
     private static final String KEY_NIGHT_END = "hisense_lock_night_end";
     private static final String KEY_MOON = "hisense_lock_moon";
     private static final String KEY_POWEROFF = "hisense_poweroff_image";
+    private static final String KEY_INTERVAL = "hisense_lock_interval";
+    private static final String KEY_CLOCK_BG = "hisense_lock_clock_bg";
+    private static final String KEY_SUMMARY = "hisense_lock_summary";
+    private static final String KEY_MEDIA = "hisense_lock_media";
+    private static final int[] INTERVALS = {1, 5, 10};
+    private static final String[] INTERVAL_NAMES = {
+        "Every minute", "Every 5 minutes (saves battery)", "Every 10 minutes (saves most)",
+    };
+    private static final int[] CLOCK_BGS = {0, 1, 2};
+    private static final String[] CLOCK_BG_NAMES = {"White card", "White fade", "None"};
 
     private static final String[] STYLES = {
         "Wallpaper lock screen", "Big clock", "Current screen",
@@ -75,16 +83,27 @@ public final class LockScreenActivity extends SettingsPage {
                     toggle(lock, "Clock", "Time and date at the top", KEY_CLOCK, 1);
                     boolean hasPicture = hasLockWallpaper();
                     item(lock, "Picture", hasPicture ? "Lock screen wallpaper (tap to change)"
-                            : "None (white), tap to choose",
+                            : "None, tap to choose",
                             () -> mPickPicture.launch(new String[] {"image/*"}));
                     if (hasPicture) {
-                        item(lock, "Remove picture", "Back to a white background",
+                        item(lock, "Remove picture", "Back to the plain background",
                                 this::removePicture);
+                        item(lock, "Behind the clock",
+                                label(KEY_CLOCK_BG, 0, CLOCK_BGS, CLOCK_BG_NAMES),
+                                () -> choose("Behind the clock", KEY_CLOCK_BG, 0, CLOCK_BGS,
+                                        CLOCK_BG_NAMES));
                     }
                 }
                 toggle(lock, "Notifications", "App icons only, no content", KEY_NOTIF, 1);
+                toggle(lock, "Now playing", "Title and artist while something plays", KEY_MEDIA, 1);
                 toggle(lock, "Status information", "Battery and next alarm at the bottom",
                         KEY_STATUS, 1);
+                toggle(lock, "Day summary",
+                        "Unlocks and screen time today (counted since midnight or the last "
+                                + "restart)", KEY_SUMMARY, 0);
+                item(lock, "Clock updates", label(KEY_INTERVAL, 1, INTERVALS, INTERVAL_NAMES),
+                        () -> choose("Clock updates", KEY_INTERVAL, 1, INTERVALS,
+                                INTERVAL_NAMES));
 
                 PreferenceCategory night = category(screen, "Night");
                 toggle(night, "Clock auto sleep",
@@ -187,21 +206,6 @@ public final class LockScreenActivity extends SettingsPage {
             } catch (RuntimeException e) {
                 return false;
             }
-        }
-
-        private void chooseTime(String key, int def) {
-            int minutes = getInt(key, def);
-            new TimePickerDialog(ctx(), (view, hour, minute) -> {
-                DeviceSettings.putInt(mResolver, key, hour * 60 + minute);
-                rebuild();
-            }, minutes / 60, minutes % 60, DateFormat.is24HourFormat(ctx())).show();
-        }
-
-        private String formatMinutes(int minutes) {
-            java.util.Calendar c = java.util.Calendar.getInstance();
-            c.set(java.util.Calendar.HOUR_OF_DAY, minutes / 60);
-            c.set(java.util.Calendar.MINUTE, minutes % 60);
-            return DateFormat.getTimeFormat(ctx()).format(c.getTime());
         }
     }
 }

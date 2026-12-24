@@ -36,6 +36,16 @@
  *                                              the front, at most every 6 s (stock; default 0)
  *   hisense_call_light      0 | 1              front light at 10 % while a call rings or is
  *                                              active and the light is off (stock; default 1)
+ *   hisense_eink_auto_smooth 0 | 1             Smooth instead of Clear/Balanced while a camera
+ *                                              is in use or a video plays (stock; default 1)
+ *   hisense_light_night     0 | 1              warmer front light at night (default 0)
+ *   hisense_light_night_warmth 1..36           warmth at night (default 30; the user's own
+ *                                              warmth wins if it is warmer)
+ *   hisense_light_night_start / _end  minutes after midnight (default 1260 = 21:00, 420 = 07:00)
+ *   hisense_light_lux_off   0 | lux            front light off while
+ *                                              the room is brighter than this (default 0 = never)
+ *
+ * The settings are the owner's (user 0), device-wide; only their changes are observed.
  */
 
 package com.hisense.a10.eink;
@@ -43,11 +53,20 @@ package com.hisense.a10.eink;
 import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
 import android.app.TaskStackListener;
+import android.app.AlarmManager;
 import android.app.UiModeManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.hardware.camera2.CameraManager;
 import android.hardware.display.DisplayManager;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -66,8 +85,12 @@ import com.android.server.SystemService;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Calendar;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class EinkService extends SystemService {
     private static final String TAG = "HisenseEink";
@@ -91,6 +114,20 @@ public final class EinkService extends SystemService {
     private static final int ENHANCE_FLAG = 0x200000;
     private static final String KEY_CLEAR_ON_SWITCH = "hisense_eink_clear_on_switch";
     private static final String KEY_CALL_LIGHT = "hisense_call_light";
+    private static final String KEY_AUTO_SMOOTH = "hisense_eink_auto_smooth";
+    private static final String KEY_NIGHT_LIGHT = "hisense_light_night";
+    private static final String KEY_NIGHT_WARMTH = "hisense_light_night_warmth";
+    private static final String KEY_NIGHT_START = "hisense_light_night_start";
+    private static final String KEY_NIGHT_END = "hisense_light_night_end";
+    private static final String KEY_LUX_OFF = "hisense_light_lux_off";
+    private static final int NIGHT_WARMTH_DEFAULT = 30;
+    private static final int NIGHT_START_DEFAULT = 21 * 60;
+    private static final int NIGHT_END_DEFAULT = 7 * 60;
+    /** Camera in use this long before Smooth (face unlock opens the camera for up to 2 s). */
+    private static final long CAMERA_SMOOTH_DELAY_MS = 2500;
+    /** The light goes back on below this share of the lux threshold (no flicker at the edge). */
+    private static final float LUX_ON_RATIO = 0.7f;
+    private static final long LUX_DEBOUNCE_MS = 2000;
     /** Stock EpdManagerService: 0.1 of the full light while a call rings with the light off. */
     private static final float CALL_LIGHT_BRIGHTNESS = 0.1f;
     private static final String BACK_LCD_STATE = "/sys/lt7911c/lt7911c_back_lcd_states";
@@ -133,6 +170,19 @@ public final class EinkService extends SystemService {
     private volatile boolean mLightOff;
     private volatile boolean mColourActive;
     private boolean mInCall; // service thread
+
+    // Auto Smooth (service thread): cameras in use, a video playing.
+    private final Set<String> mCamerasInUse = new HashSet<>();
+    private boolean mCameraSmooth;
+    private boolean mVideoPlaying;
+
+    // Lux threshold (service thread).
+    private SensorManager mSensorManager;
+    private Sensor mLightSensor;
+    private boolean mLuxListening;
+    private boolean mTooBright;
+    private boolean mLuxPending; // the pending debounce switches mTooBright
+    private boolean mLuxFirst; // first reading since the screen came on: apply at once
 
     private static volatile EinkService sInstance;
 
@@ -248,6 +298,12 @@ public final class EinkService extends SystemService {
         if (mode != 1 && mode != 3 && mode != 6 && mode != 9) {
             Slog.w(TAG, "ignoring invalid mode " + mode);
             mode = MODE_DEFAULT;
+        }
+        // Stock: a camera preview or a video in Clear/Balanced ghosts badly, use Smooth.
+        if ((mode == 1 || mode == 3) && (mCameraSmooth || mVideoPlaying)
+                && Settings.System.getIntForUser(getContext().getContentResolver(),
+                        KEY_AUTO_SMOOTH, 1, UserHandle.USER_SYSTEM) != 0) {
+            mode = 6;
         }
         int value = mode;
         if ((mode == 1 || mode == 6) && isListed(KEY_APP_ENHANCE, mForegroundPackage)) {
@@ -606,6 +662,178 @@ public final class EinkService extends SystemService {
 
     // ---- Front light ----------------------------------------------------------
 
+    // ---- Auto Smooth: camera in use, video playing ----------------------------------
+
+    private void startAutoSmooth() {
+        CameraManager cameras = getContext().getSystemService(CameraManager.class);
+        if (cameras != null) {
+            try {
+                cameras.registerAvailabilityCallback(new CameraManager.AvailabilityCallback() {
+                    @Override
+                    public void onCameraUnavailable(String cameraId) {
+                        mCamerasInUse.add(cameraId);
+                        mHandler.removeCallbacks(mCameraSmoothOn);
+                        mHandler.postDelayed(mCameraSmoothOn, CAMERA_SMOOTH_DELAY_MS);
+                    }
+
+                    @Override
+                    public void onCameraAvailable(String cameraId) {
+                        mCamerasInUse.remove(cameraId);
+                        if (mCamerasInUse.isEmpty()) {
+                            mHandler.removeCallbacks(mCameraSmoothOn);
+                            if (mCameraSmooth) {
+                                mCameraSmooth = false;
+                                applyMode();
+                            }
+                        }
+                    }
+                }, mHandler);
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "camera callback unavailable: " + e.getMessage());
+            }
+        }
+        AudioManager audio = getContext().getSystemService(AudioManager.class);
+        if (audio != null) {
+            audio.registerAudioPlaybackCallback(new AudioManager.AudioPlaybackCallback() {
+                @Override
+                public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+                    boolean video = false;
+                    for (AudioPlaybackConfiguration c : configs) {
+                        if (c.getPlayerState() == AudioPlaybackConfiguration.PLAYER_STATE_STARTED
+                                && c.getAudioAttributes().getContentType()
+                                        == AudioAttributes.CONTENT_TYPE_MOVIE) {
+                            video = true;
+                            break;
+                        }
+                    }
+                    if (video != mVideoPlaying) {
+                        mVideoPlaying = video;
+                        applyMode();
+                    }
+                }
+            }, mHandler);
+        }
+    }
+
+    private final Runnable mCameraSmoothOn = () -> {
+        if (mCamerasInUse.isEmpty() || mCameraSmooth) return;
+        mCameraSmooth = true;
+        applyMode();
+    };
+
+    // ---- Warm light at night, lux threshold -----------------------------------------
+
+    private int setting(String key, int def) {
+        return Settings.System.getIntForUser(getContext().getContentResolver(), key, def,
+                UserHandle.USER_SYSTEM);
+    }
+
+    private boolean nightLightNow() {
+        if (setting(KEY_NIGHT_LIGHT, 0) == 0) return false;
+        int start = setting(KEY_NIGHT_START, NIGHT_START_DEFAULT);
+        int end = setting(KEY_NIGHT_END, NIGHT_END_DEFAULT);
+        if (start == end) return false;
+        Calendar now = Calendar.getInstance();
+        int m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        return start < end ? m >= start && m < end : m >= start || m < end;
+    }
+
+    // Re-check the warmth when the night starts or ends (a non-waking alarm: with the screen
+    // off nothing is lit, and screen on re-applies the light anyway).
+    private final AlarmManager.OnAlarmListener mNightEdge = this::onNightEdge;
+
+    private void onNightEdge() {
+        updateFrontLight();
+        scheduleNightEdge();
+    }
+
+    private void scheduleNightEdge() {
+        AlarmManager alarms = getContext().getSystemService(AlarmManager.class);
+        if (alarms == null) return;
+        alarms.cancel(mNightEdge);
+        if (setting(KEY_NIGHT_LIGHT, 0) == 0) return;
+        int start = setting(KEY_NIGHT_START, NIGHT_START_DEFAULT);
+        int end = setting(KEY_NIGHT_END, NIGHT_END_DEFAULT);
+        if (start == end) return;
+        Calendar now = Calendar.getInstance();
+        long next = Long.MAX_VALUE;
+        for (int edge : new int[] {start, end}) {
+            Calendar c = (Calendar) now.clone();
+            c.set(Calendar.HOUR_OF_DAY, edge / 60);
+            c.set(Calendar.MINUTE, edge % 60);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            if (!c.after(now)) c.add(Calendar.DAY_OF_MONTH, 1);
+            next = Math.min(next, c.getTimeInMillis());
+        }
+        alarms.setExact(AlarmManager.RTC, next, TAG + ".night", mNightEdge, mHandler);
+    }
+
+    /**
+     * Listens to the light sensor only while it matters: screen on and a threshold set. Works with
+     * manual and adaptive brightness (adaptive raises the light in bright rooms, which an e-ink
+     * screen does not need; Android only accepts rising curves, so this is the way round it).
+     */
+    private void updateLuxListener(boolean screenOn) {
+        if (mSensorManager == null) {
+            mSensorManager = getContext().getSystemService(SensorManager.class);
+            if (mSensorManager != null) {
+                mLightSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+            }
+        }
+        if (mLightSensor == null) return;
+        boolean want = screenOn && setting(KEY_LUX_OFF, 0) > 0;
+        if (want == mLuxListening) return;
+        mLuxListening = want;
+        if (want) {
+            mLuxFirst = true;
+            mSensorManager.registerListener(mLuxListener, mLightSensor,
+                    SensorManager.SENSOR_DELAY_NORMAL, mHandler);
+        } else {
+            mSensorManager.unregisterListener(mLuxListener);
+            mHandler.removeCallbacks(mLuxSwitch);
+            mLuxPending = false;
+            mTooBright = false;
+        }
+    }
+
+    private final SensorEventListener mLuxListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            float lux = event.values[0];
+            int threshold = setting(KEY_LUX_OFF, 0);
+            boolean bright = mTooBright ? lux > threshold * LUX_ON_RATIO : lux > threshold;
+            if (mLuxFirst) {
+                mLuxFirst = false;
+                if (bright != mTooBright) {
+                    mTooBright = bright;
+                    updateFrontLight();
+                }
+                return;
+            }
+            if (bright == mTooBright) {
+                if (mLuxPending) {
+                    mHandler.removeCallbacks(mLuxSwitch);
+                    mLuxPending = false;
+                }
+            } else if (!mLuxPending) {
+                mLuxPending = true;
+                mHandler.postDelayed(mLuxSwitch, LUX_DEBOUNCE_MS);
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        }
+    };
+
+    private final Runnable mLuxSwitch = () -> {
+        mLuxPending = false;
+        mTooBright = !mTooBright;
+        Slog.d(TAG, "room " + (mTooBright ? "bright: front light off" : "darker: front light on"));
+        updateFrontLight();
+    };
+
     private void startFrontLight() {
         mDisplayManager = getContext().getSystemService(DisplayManager.class);
         if (mDisplayManager == null) {
@@ -698,14 +926,19 @@ public final class EinkService extends SystemService {
         boolean callLight = mLightOff && mInCall && Settings.System.getIntForUser(
                 getContext().getContentResolver(), KEY_CALL_LIGHT, 1, UserHandle.USER_SYSTEM) != 0;
         if (callLight) brightness = CALL_LIGHT_BRIGHTNESS;
-        if (!on || (mLightOff && !callLight) || mColourActive || Float.isNaN(brightness)
-                || brightness < 0f) {
+        updateLuxListener(on);
+        boolean luxOff = mTooBright && mLuxListening && !callLight;
+        if (!on || (mLightOff && !callLight) || luxOff || mColourActive
+                || Float.isNaN(brightness) || brightness < 0f) {
             brightness = 0f;
         }
         if (brightness > 1f) brightness = 1f;
 
         int level = Settings.System.getIntForUser(getContext().getContentResolver(),
                 KEY_WARMTH, WARMTH_DEFAULT, UserHandle.USER_SYSTEM);
+        if (nightLightNow()) {
+            level = Math.max(level, setting(KEY_NIGHT_WARMTH, NIGHT_WARMTH_DEFAULT));
+        }
         int index = Math.max(0, Math.min(WARM_PERCENT.length - 1, level - 1));
 
         float total = brightness * LIGHT_MAX;
@@ -739,34 +972,34 @@ public final class EinkService extends SystemService {
                     updateFrontLight();
                 } else if (Settings.System.getUriFor(KEY_BACK_SCREEN).equals(uri)) {
                     applyColourScreen();
-                } else if (Settings.System.getUriFor(KEY_APP_ENHANCE).equals(uri)) {
+                } else if (Settings.System.getUriFor(KEY_APP_ENHANCE).equals(uri)
+                        || Settings.System.getUriFor(KEY_AUTO_SMOOTH).equals(uri)) {
                     mLastMode = -1;
                     applyMode();
+                } else if (Settings.System.getUriFor(KEY_NIGHT_LIGHT).equals(uri)
+                        || Settings.System.getUriFor(KEY_NIGHT_START).equals(uri)
+                        || Settings.System.getUriFor(KEY_NIGHT_END).equals(uri)) {
+                    scheduleNightEdge();
+                    updateFrontLight();
                 } else {
                     updateFrontLight();
                 }
             }
         };
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_MODE), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_WARMTH), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_APP_MODES), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_BACK_SCREEN), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_CLEAR), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_LIGHT_OFF), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_APP_ENHANCE), false, observer,
-                UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(KEY_CALL_LIGHT), false, observer,
-                UserHandle.USER_ALL);
+        // The owner's settings only: EinkPanel and the side button write them for user 0, and
+        // copies for other users (hisense_back_screen) must not apply the switch again.
+        for (String key : new String[] {KEY_MODE, KEY_WARMTH, KEY_APP_MODES, KEY_BACK_SCREEN,
+                KEY_CLEAR, KEY_LIGHT_OFF, KEY_APP_ENHANCE, KEY_CALL_LIGHT, KEY_AUTO_SMOOTH,
+                KEY_NIGHT_LIGHT, KEY_NIGHT_WARMTH, KEY_NIGHT_START, KEY_NIGHT_END, KEY_LUX_OFF}) {
+            cr.registerContentObserver(Settings.System.getUriFor(key), false, observer,
+                    UserHandle.USER_SYSTEM);
+        }
         // mLightOff / mLastWarm / mLastCold belong to the service thread.
         mHandler.post(() -> {
             readLightOff();
             startColourScreenObserver();
+            startAutoSmooth();
+            scheduleNightEdge();
         });
     }
 

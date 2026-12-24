@@ -29,6 +29,21 @@ public final class EinkSettingsActivity extends SettingsPage {
     static final String KEY_APP_MODES = "hisense_eink_app_modes";
     private static final String KEY_CLEAR_ON_SWITCH = "hisense_eink_clear_on_switch";
     private static final String KEY_CALL_LIGHT = "hisense_call_light";
+    private static final String KEY_AUTO_SMOOTH = "hisense_eink_auto_smooth";
+    private static final String KEY_NIGHT_LIGHT = "hisense_light_night";
+    private static final String KEY_NIGHT_WARMTH = "hisense_light_night_warmth";
+    private static final String KEY_NIGHT_START = "hisense_light_night_start";
+    private static final String KEY_NIGHT_END = "hisense_light_night_end";
+    private static final String KEY_LUX_OFF = "hisense_light_lux_off";
+    // Same defaults as EinkService.
+    private static final int NIGHT_WARMTH_DEFAULT = 30;
+    private static final int NIGHT_START_DEFAULT = 21 * 60;
+    private static final int NIGHT_END_DEFAULT = 7 * 60;
+    private static final int[] NIGHT_WARMTHS = {12, 18, 24, 30, 36};
+    private static final String[] NIGHT_WARMTH_NAMES = {
+        "A little warmer", "Warmer", "Warm", "Very warm", "Warmest",
+    };
+    private static final int[] LUX_LEVELS = {0, 50, 100, 150, 300, 500};
     /** Same default as EinkService.MODE_DEFAULT. */
     static final int MODE_DEFAULT = 1;
     static final int[] MODES = {3, 1, 6, 9};
@@ -79,15 +94,76 @@ public final class EinkSettingsActivity extends SettingsPage {
             toggle(refresh, "Refresh when switching apps",
                     "Full refresh after another app opens, clears ghosting (at most every 6 s)",
                     KEY_CLEAR_ON_SWITCH, 0);
+            toggle(refresh, "Smooth for camera and video",
+                    "Smooth mode while a camera is in use or a video plays, then back",
+                    KEY_AUTO_SMOOTH, 1);
             toggle(refresh, "Light for calls",
                     "Front light at 10 % while a call rings or is active, if the light is off",
                     KEY_CALL_LIGHT, 1);
+
+            PreferenceCategory light = category(screen, "Front light");
+            toggle(light, "Warmer light at night",
+                    "A warmer front light during the hours below", KEY_NIGHT_LIGHT, 0);
+            if (getInt(KEY_NIGHT_LIGHT, 0) != 0) {
+                item(light, "From", formatMinutes(getInt(KEY_NIGHT_START, NIGHT_START_DEFAULT)),
+                        () -> chooseTime(KEY_NIGHT_START, NIGHT_START_DEFAULT));
+                item(light, "Until", formatMinutes(getInt(KEY_NIGHT_END, NIGHT_END_DEFAULT)),
+                        () -> chooseTime(KEY_NIGHT_END, NIGHT_END_DEFAULT));
+                item(light, "Warmth at night",
+                        label(KEY_NIGHT_WARMTH, NIGHT_WARMTH_DEFAULT, NIGHT_WARMTHS,
+                                NIGHT_WARMTH_NAMES),
+                        () -> choose("Warmth at night", KEY_NIGHT_WARMTH, NIGHT_WARMTH_DEFAULT,
+                                NIGHT_WARMTHS, NIGHT_WARMTH_NAMES));
+            }
+            int lux = getInt(KEY_LUX_OFF, 0);
+            item(light, "Off in bright rooms", lux == 0 ? "Never"
+                    : "Light off above " + lux + " lux",
+                    this::chooseLux);
 
             PreferenceCategory more = category(screen, "More");
             item(more, "Side button", "Single, double and long press",
                     () -> startActivity(new Intent(ctx(), SideButtonActivity.class)));
             item(more, "Lock screen", "Picture, clock and night mode on the e-ink screen",
                     () -> startActivity(new Intent(ctx(), LockScreenActivity.class)));
+        }
+
+        /** Thresholds, plus the current room as a choice (read once from the light sensor). */
+        private void chooseLux() {
+            android.hardware.SensorManager sm =
+                    ctx().getSystemService(android.hardware.SensorManager.class);
+            android.hardware.Sensor sensor = sm == null ? null
+                    : sm.getDefaultSensor(android.hardware.Sensor.TYPE_LIGHT);
+            if (sensor == null) {
+                showLuxChoice(-1);
+                return;
+            }
+            sm.registerListener(new android.hardware.SensorEventListener() {
+                @Override
+                public void onSensorChanged(android.hardware.SensorEvent event) {
+                    sm.unregisterListener(this);
+                    if (getContext() != null) showLuxChoice(Math.round(event.values[0]));
+                }
+
+                @Override
+                public void onAccuracyChanged(android.hardware.Sensor s, int accuracy) {
+                }
+            }, sensor, android.hardware.SensorManager.SENSOR_DELAY_NORMAL);
+        }
+
+        private void showLuxChoice(int now) {
+            boolean withNow = now > 0;
+            int n = LUX_LEVELS.length + (withNow ? 1 : 0);
+            int[] values = new int[n];
+            String[] labels = new String[n];
+            for (int i = 0; i < LUX_LEVELS.length; i++) {
+                values[i] = LUX_LEVELS[i];
+                labels[i] = LUX_LEVELS[i] == 0 ? "Never" : LUX_LEVELS[i] + " lux";
+            }
+            if (withNow) {
+                values[n - 1] = now;
+                labels[n - 1] = "This room now (" + now + " lux)";
+            }
+            choose("Front light off above", KEY_LUX_OFF, 0, values, labels);
         }
 
         private int defaultMode() {

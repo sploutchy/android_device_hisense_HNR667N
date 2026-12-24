@@ -26,13 +26,14 @@ own stock image are listed in `vendor/` (file list only in git; blobs via `extra
 | ims-ext-common, qti-telephony-* | LineageOS source (`vendor/codeaurora/telephony`) | IMS helper libraries |
 | No LineageOS Updater (`hnr667n-no-updater`) | `no-updater/` | the Updater installs OTAs into the empty slot b, which doesn't boot; its own module so the Updater can't come back by accident |
 | Incoming SMS (`QcrilUiReady`) | `QcrilUiReady/` | the vendor qcril holds back incoming SMS until the system reports "ATEL UI ready", which stock's QTI framework sends and AOSP doesn't |
+| Charging control (`hisense.lineage.health-service`) | `health/`, `sepolicy/private/hisense_health.te` | LineageOS's charge limit (Settings → Battery) needs a `vendor.lineage.health` service, which the stock vendor doesn't have; ours writes Hisense's `/sys/debug_control/charging_stopped` |
 | Emergency dialer colours | `overlay/packages/services/Telephony` | readable "Emergency information" card in the dark theme |
 | Debug only (`WITH_ADB_INSECURE=true`) | `device.mk`, `overlay-debug/` | no setup wizard, gesture navigation default |
 
 ### Settings used by the service (adb: `settings put system <key> <value>`)
 
 `hisense_eink_mode` (1/3/6/9) · `hisense_eink_app_modes` (pkg:mode,…) · `hisense_eink_app_enhance` (pkg,…) ·
-`hisense_light_warmth` (1–36) · `hisense_light_off` (0/1) · `hisense_eink_clear` (any new value) ·
+`hisense_light_warmth` (1–36) · `hisense_light_off` (0/1) · `hisense_light_night` (0/1) · `hisense_light_lux_off` (0 or lux) · `hisense_eink_auto_smooth` (0/1) · `hisense_eink_clear` (any new value) ·
 `hisense_back_screen` (0/1, colour screen active) · `hisense_key_click|double|long` (action) · `hisense_key_app`.
 The settings are device-wide: the service, the panel and the side button always use those of the device owner
 (user 0), also when another user is in front. Log: `adb logcat -s HisenseEink HisenseEinkKey`.

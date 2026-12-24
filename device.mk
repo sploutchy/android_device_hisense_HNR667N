@@ -96,6 +96,11 @@ PRODUCT_PACKAGES += \
     hisense-eink-services \
     EinkPanel
 
+# LineageOS Charging control (Settings > Battery) on the system side: Hisense's
+# /sys/debug_control/charging_stopped node, see health/ChargingControl.cpp.
+PRODUCT_PACKAGES += \
+    hisense.lineage.health-service
+
 PRODUCT_SYSTEM_SERVER_JARS += \
     hisense-eink-services
 

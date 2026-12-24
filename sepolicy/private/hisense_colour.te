@@ -1,3 +1,5 @@
 # EinkService (system_server): switch the e-ink touch controller off while the colour screen is active.
+# Only the tpenable node (own label in genfs_contexts), not the other touch or factory-test nodes.
+type hisense_sysfs_tpenable, fs_type, sysfs_type;
 allow system_server sysfs_ctp_func:dir search;
-allow system_server sysfs_ctp_func:file rw_file_perms;
+allow system_server hisense_sysfs_tpenable:file rw_file_perms;

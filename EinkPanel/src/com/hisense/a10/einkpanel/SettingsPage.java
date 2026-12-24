@@ -4,6 +4,8 @@
  * Preferences are not persisted by androidx: every value lives in the device-wide hisense_*
  * settings (DeviceSettings) that com.hisense.a10.eink reads. Each page rebuilds its screen
  * on resume and after every change, because the panel and the side button change values too.
+ * The settings belong to the owner: for other users (guests, secondary users) the pages are
+ * read-only. Other apps' overlays are hidden while a page is shown (tapjacking).
  */
 
 package com.hisense.a10.einkpanel;
@@ -11,6 +13,9 @@ package com.hisense.a10.einkpanel;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.UserManager;
+import android.text.format.DateFormat;
+import android.view.WindowManager;
 
 import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
@@ -30,6 +35,8 @@ abstract class SettingsPage extends CollapsingToolbarBaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addSystemFlags(
+                WindowManager.LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS);
         if (savedInstanceState == null) {
             getSupportFragmentManager().beginTransaction()
                     .replace(com.android.settingslib.collapsingtoolbar.R.id.content_frame,
@@ -65,7 +72,17 @@ abstract class SettingsPage extends CollapsingToolbarBaseActivity {
                     ? list.getLayoutManager().onSaveInstanceState() : null;
             PreferenceScreen screen =
                     getPreferenceManager().createPreferenceScreen(requireContext());
+            boolean owner = isOwner();
+            if (!owner) {
+                note(screen, "These settings belong to the phone's owner. Only the owner can "
+                        + "change them.");
+            }
             build(screen);
+            if (!owner) {
+                for (int i = 0; i < screen.getPreferenceCount(); i++) {
+                    screen.getPreference(i).setEnabled(false);
+                }
+            }
             setPreferenceScreen(screen);
             if (scroll != null) {
                 list.post(() -> {
@@ -78,6 +95,49 @@ abstract class SettingsPage extends CollapsingToolbarBaseActivity {
 
         protected Context ctx() {
             return requireContext();
+        }
+
+        private boolean isOwner() {
+            UserManager um = ctx().getSystemService(UserManager.class);
+            return um == null || um.isSystemUser();
+        }
+
+        protected void chooseTime(String key, int def) {
+            int minutes = getInt(key, def);
+            new android.app.TimePickerDialog(ctx(), (view, hour, minute) -> {
+                DeviceSettings.putInt(mResolver, key, hour * 60 + minute);
+                rebuild();
+            }, minutes / 60, minutes % 60, DateFormat.is24HourFormat(ctx())).show();
+        }
+
+        protected String formatMinutes(int minutes) {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.set(java.util.Calendar.HOUR_OF_DAY, minutes / 60);
+            c.set(java.util.Calendar.MINUTE, minutes % 60);
+            return DateFormat.getTimeFormat(ctx()).format(c.getTime());
+        }
+
+        /** A single-choice dialog writing values[which] to key. */
+        protected void choose(String title, String key, int def, int[] values, String[] labels) {
+            int current = getInt(key, def);
+            int checked = 0;
+            for (int i = 0; i < values.length; i++) if (values[i] == current) checked = i;
+            new android.app.AlertDialog.Builder(ctx())
+                    .setTitle(title)
+                    .setSingleChoiceItems(labels, checked, (d, which) -> {
+                        DeviceSettings.putInt(mResolver, key, values[which]);
+                        d.dismiss();
+                        rebuild();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
+
+        /** The label of the current value of key, from values/labels. */
+        protected String label(String key, int def, int[] values, String[] labels) {
+            int current = getInt(key, def);
+            for (int i = 0; i < values.length; i++) if (values[i] == current) return labels[i];
+            return labels[0];
         }
 
         protected PreferenceCategory category(PreferenceScreen screen, String title) {

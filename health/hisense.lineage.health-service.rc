@@ -1,0 +1,11 @@
+# LineageOS Charging control (Settings › Battery) for the Hisense A10, system_ext side.
+service hisense.lineage_health /system_ext/bin/hw/hisense.lineage.health-service
+    class hal
+    user system
+    group system
+
+# Never switch off or reboot with charging stopped. Stop the service first (SIGKILL), so that
+# LineageOS cannot stop charging again after the write.
+on shutdown
+    stop hisense.lineage_health
+    write /sys/debug_control/charging_stopped 0

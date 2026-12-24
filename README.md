@@ -66,9 +66,15 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Feature | Status |
 |---|---|
 | E-ink refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
-| E-ink lock screen (replaces always-on display): clock, notifications, battery, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
-| Side button (click / double / long press, configurable: refresh, modes, front light, colour screen, airplane mode, Wi-Fi + hotspot, media, apps…), e-ink quick panel | ✅ Works |
-| Front light (warm/cold, brightness slider) | ✅ Works |
+| E-ink lock screen (replaces always-on display): clock, notifications, battery, next alarm, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
+| Now playing on the lock screen (title and artist) | ✅ Works (needs "media on lock screen" and lock screen notifications switched on in Android's settings) |
+| Lock screen: day summary, clock updates every 5 or 10 minutes, fade or nothing behind the clock on a picture | 🧪 Needs more testing |
+| Side button (click / double / long press, configurable: refresh, modes, front light, flashlight, colour screen, airplane mode, Wi-Fi + hotspot, media, apps…), e-ink quick panel | ✅ Works (flashlight action: 🧪 needs more testing) |
+| Quick Settings tiles: e-ink panel, refresh screen | ✅ E-ink panel works; 🧪 refresh screen needs more testing |
+| Front light (warm/cold, brightness slider, warmer light at night) | ✅ Works |
+| Front light off in bright rooms | ✅ Works with adaptive brightness; 🧪 with manual brightness needs more testing |
+| Smooth mode while a camera is in use or a video plays | ✅ Works |
+| Charge limit (LineageOS Charging control, Settings → Battery) | ✅ Works at 95 % (held overnight while plugged in); 🧪 stopping at 80 % needs more testing. It holds the level and does not discharge down to the limit. Only while Android runs |
 | E-ink page in Settings → Display (default mode, apps with their own mode, side button, lock screen) | ✅ Works |
 | Refresh when switching apps, front light for calls, picture when switched off | 🧪 Needs more testing |
 

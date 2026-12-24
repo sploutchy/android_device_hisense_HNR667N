@@ -1,0 +1,19 @@
+// Hisense A10 (HNR667N): LineageOS Charging control on the system side (see ChargingControl.cpp).
+
+cc_binary {
+    name: "hisense.lineage.health-service",
+    system_ext_specific: true,
+    relative_install_path: "hw",
+    init_rc: ["hisense.lineage.health-service.rc"],
+    vintf_fragments: ["hisense.lineage.health-service.xml"],
+    srcs: ["ChargingControl.cpp"],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "vendor.lineage.health-V2-ndk",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}

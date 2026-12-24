@@ -5,7 +5,13 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- DisplayManager.setBrightness/setTemporaryBrightness (signature: platform-signed app) -->
     <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS" />
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- Settings pages hide other apps' overlays (tapjacking), as Settings does. -->
+    <uses-permission android:name="android.permission.HIDE_NON_SYSTEM_OVERLAY_WINDOWS" />
+    <!-- "Refresh screen" tile: close the shade before the refresh. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Android 16: collapsePanels() from an app needs STATUS_BAR (privileged), for the
+         "Refresh screen" tile. -->
+    <uses-permission android:name="android.permission.STATUS_BAR" />
     <!-- Own lock-screen picture = Android's lock screen wallpaper (see LockScreenActivity). -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL" />
@@ -57,5 +63,26 @@
             android:label="E-ink lock screen"
             android:exported="false"
             android:theme="@style/Theme.SubSettingsBase" />
+        <!-- Quick Settings tiles (exported for SystemUI only: BIND_QUICK_SETTINGS_TILE). -->
+        <service
+            android:name=".RefreshTile"
+            android:label="Refresh screen"
+            android:icon="@drawable/ic_tile_refresh"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".PanelTile"
+            android:label="E-ink panel"
+            android:icon="@drawable/ic_tile_panel"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

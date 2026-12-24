@@ -8,3 +8,6 @@
 # Bluetooth address as on stock (btaddr/)
 /(system_ext|system/system_ext)/bin/hnr667n-btaddr\.sh  u:object_r:hisense_btaddr_exec:s0
 /data/misc/hnr667n(/.*)?                                u:object_r:hisense_btaddr_data_file:s0
+
+# LineageOS Charging control on the system side (hisense_health.te)
+/(system_ext|system/system_ext)/bin/hw/hisense\.lineage\.health-service  u:object_r:hisense_health_exec:s0
