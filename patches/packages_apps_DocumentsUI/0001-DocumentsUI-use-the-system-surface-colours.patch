@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:32:53 +0100
+Subject: [PATCH] DocumentsUI: use the system surface colours
+
+The header and background used fixed neutral variant tones, which are grey
+in colour schemes with plain white or black surfaces.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values-night-v34/colors_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values-night-v34/colors_m3.xml
+new file mode 100644
+index 0000000..2957c07
+--- /dev/null
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values-night-v34/colors_m3.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: The LineageOS Project
++     SPDX-License-Identifier: Apache-2.0
++-->
++<!-- The system's own roles, as ?attr/colorSurfaceContainer* resolve to, so that the header has the
++     same colour as the rest of the window in every colour scheme. -->
++<resources>
++  <!-- ?attr/colorSurfaceContainer -->
++  <color name="app_background_color_m3">@android:color/system_surface_container_dark</color>
++  <!-- ?attr/colorSurfaceContainerHigh -->
++  <color name="color_surface_header_m3">@android:color/system_surface_container_high_dark</color>
++</resources>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values-v34/colors_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values-v34/colors_m3.xml
+new file mode 100644
+index 0000000..29c25f0
+--- /dev/null
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values-v34/colors_m3.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: The LineageOS Project
++     SPDX-License-Identifier: Apache-2.0
++-->
++<!-- The system's own roles, as ?attr/colorSurfaceContainer* resolve to, so that the header has the
++     same colour as the rest of the window in every colour scheme. -->
++<resources>
++  <!-- ?attr/colorSurfaceContainer -->
++  <color name="app_background_color_m3">@android:color/system_surface_container_light</color>
++  <!-- ?attr/colorSurfaceContainerHigh -->
++  <color name="color_surface_header_m3">@android:color/system_surface_container_high_light</color>
++</resources>

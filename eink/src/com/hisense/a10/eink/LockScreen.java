@@ -33,6 +33,30 @@
  *                             since midnight or the last restart)
  *   hisense_lock_media        0 | 1   title and artist while something plays (default 1)
  *
+ * Speed switches (adb only, default 1; each works without the others):
+ *   hisense_lock_early        0 | 1   draw the image file when going to sleep begins, not only
+ *                                     once the display is off
+ *   hisense_lock_keep_open    0 | 1   keep the panel powered between the last app frame and the
+ *                                     lock image (marker frames, see below)
+ *   hisense_panel_early       0 | 1   power the panel up while face unlock still searches
+ *
+ * What the composer does (from its disassembly and logs, 2026-12-25):
+ *  - A commit is accepted only once the display is off. Before that the composer waits 80 ms,
+ *    looks again and then drops it. Nothing stays pending, so an early commit gains nothing:
+ *    the file is prepared early and committed when the display is reported off.
+ *  - At display off it powers the panel down at once if its update thread is idle. The lock
+ *    image then needs ~1.2 s: 0.3 s until the panel may be powered up again, 0.05 s to do so,
+ *    0.82 s before the first refresh mode may be written. While the thread is busy with a frame
+ *    (164 ms in Balanced, 341 ms in Clear, ~75-100 ms in Smooth, not at all in Speed) a commit
+ *    is seen first, the panel stays powered and the image follows within ~0.2 s.
+ *  - The thread drops frames that are identical to the last one. So while going to sleep a 2 x 2
+ *    pixel marker in the corner changes its grey a few times: each change is a real frame and
+ *    keeps the thread busy. The lock image covers it.
+ *  - After a bitmap the composer powers the panel down. A frame that arrives in those ~30 ms is
+ *    forgotten. If the display comes on shortly after a commit, one marker frame makes
+ *    SurfaceFlinger send the whole screen again (epd_force_clear would redraw an old frame).
+ *  - Display on during a bitmap is safe: the frame is kept and drawn after the bitmap.
+ *
  * Switched off (like stock's "Display after power off"): at ACTION_SHUTDOWN (not for a
  * restart) the display is turned off, so the composer is in bitmap mode, and a "switched off"
  * image (the lock picture if one is set) is committed. Shutdown waits for the broadcast
@@ -95,6 +119,8 @@ import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
+import android.os.PowerManagerInternal;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -104,6 +130,9 @@ import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.util.Slog;
 import android.view.Display;
+import android.view.SurfaceControl;
+
+import com.android.server.LocalServices;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -117,6 +146,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 final class LockScreen {
     private static final String TAG = "HisenseEinkLock";
@@ -144,6 +174,10 @@ final class LockScreen {
         KEY_NIGHT_END, KEY_MOON, KEY_INTERVAL, KEY_CLOCK_BG, KEY_SUMMARY,
         KEY_MEDIA,
     };
+    // Read when needed, not in KEYS: they do not change what the image shows.
+    private static final String KEY_EARLY = "hisense_lock_early";
+    private static final String KEY_KEEP_OPEN = "hisense_lock_keep_open";
+    private static final String KEY_PANEL_EARLY = "hisense_panel_early";
     private static final int CLOCK_BG_CARD = 0;
     private static final int CLOCK_BG_FADE = 1;
     /** Composer ~2 s per image; then let the shutdown go on. */
@@ -171,8 +205,19 @@ final class LockScreen {
     /** Players send title, artist and state in pieces; LineageOS waits as long after a pause. */
     private static final long MEDIA_DELAY_MS = 2000;
 
+    /** Marker frames while going to sleep: the display is off 50 to 110 ms after the start. */
+    private static final int MARKER_STEPS = 4;
+    private static final long MARKER_STEP_MS = 50;
+    /** One marker frame this long after display on, when a commit was made shortly before. */
+    private static final long RESEND_DELAY_MS = 300;
+    /** From a commit until the panel is certainly drawn and powered down again. */
+    private static final long PANEL_BUSY_MS = 2500;
+    /** Early panel start: leave a finger on the power button this long to match first. */
+    private static final long PANEL_EARLY_DELAY_MS = 200;
+
     private final Context mContext;
     private final Handler mHandler;
+    private final BooleanSupplier mColourActive;
     private final ContentResolver mResolver;
     private DisplayManager mDisplayManager;
     private PowerManager mPowerManager;
@@ -195,6 +240,17 @@ final class LockScreen {
     private boolean mWatchingMedia;
     private String mMediaSeen;
 
+    // Speed-ups, see the top of the file.
+    private String mReady; // State.exact() of the file when it is drawn but not committed yet
+    private boolean mFileOnPanel; // the file is the lock image that was committed last
+    private long mLastCommit = -PANEL_BUSY_MS; // elapsedRealtime
+    private boolean mStale; // awake since the last lock image: the panel may show something else
+    private int mDisplayState = Display.STATE_UNKNOWN;
+    private boolean mKeyguardLeaving; // unlocked since the last sleep
+    private volatile boolean mFaceRunning; // written on a binder thread
+    private SurfaceControl mMarker;
+    private int mMarkerSteps; // steps left
+
     // Output buffers, kept while the screen is off (a tick every minute), freed when it is on.
     private int[] mPixels;
     private ByteBuffer mRaw;
@@ -210,9 +266,10 @@ final class LockScreen {
         update(false);
     };
 
-    LockScreen(Context context, Handler handler) {
+    LockScreen(Context context, Handler handler, BooleanSupplier colourActive) {
         mContext = context;
         mHandler = handler;
+        mColourActive = colourActive;
         mResolver = context.getContentResolver();
     }
 
@@ -286,10 +343,25 @@ final class LockScreen {
 
     // ---- screen state -----------------------------------------------------------
 
-    private void onDisplayState() {
+    private int displayState() {
         Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
-        boolean off = display != null && display.getState() == Display.STATE_OFF
-                && !mPowerManager.isInteractive();
+        return display == null ? Display.STATE_UNKNOWN : display.getState();
+    }
+
+    private void onDisplayState() {
+        int state = displayState();
+        if (state != mDisplayState) {
+            mDisplayState = state;
+            if (state == Display.STATE_OFF) {
+                stopMarker();
+            } else if (state == Display.STATE_ON
+                    && SystemClock.elapsedRealtime() - mLastCommit < PANEL_BUSY_MS) {
+                mHandler.removeCallbacks(mResend);
+                mHandler.postDelayed(mResend, RESEND_DELAY_MS);
+            }
+        }
+        boolean off = state == Display.STATE_OFF && !mPowerManager.isInteractive();
+        if (!off) mStale = true;
         if (off == mScreenOff) return;
         mScreenOff = off;
         rollSummaryDay();
@@ -305,8 +377,206 @@ final class LockScreen {
             mScreenOnSince = now;
             cancelTick();
             mHandler.removeCallbacks(mRedraw);
-            mPixels = null;
-            mRaw = null;
+            freeBuffers();
+        }
+    }
+
+    private void freeBuffers() {
+        mPixels = null;
+        mRaw = null;
+    }
+
+    /**
+     * The device starts going to sleep or waking up: the earliest signal in system_server, sent
+     * as soon as the power manager has changed the state. Going to sleep it comes 50 to 110 ms
+     * before the display is off; waking up long before the display is on, which is held off
+     * during a biometric unlock.
+     */
+    void onAwakeChanged(boolean awake) {
+        mHandler.removeCallbacks(mPanelEarly);
+        stopMarker();
+        mReady = null;
+        if (awake) {
+            mStale = true;
+            if (!mScreenOff) freeBuffers(); // drawn early, but the display never went off
+            schedulePanelEarly();
+            return;
+        }
+        mKeyguardLeaving = false;
+        if (mShuttingDown || mPowerManager.isInteractive()) return; // awake again already
+        if (displayState() == Display.STATE_OFF) {
+            // Asleep again before the display came on: no display event follows. Draw again,
+            // unless this signal is late and the image is there already.
+            if (!mStale) return;
+            mLastKey = null;
+            if (mScreenOff) {
+                update(true);
+            } else {
+                onDisplayState();
+            }
+            return;
+        }
+        int style = getInt(KEY_STYLE, STYLE_WALLPAPER);
+        // Colour screen: the e-ink controller sleeps, redrawSoon() draws the image later.
+        if (style == STYLE_CURRENT || mColourActive.getAsBoolean()) {
+            skipped("early lock image and marker",
+                    style == STYLE_CURRENT ? "style: current screen" : "colour screen");
+            return;
+        }
+        if (getInt(KEY_KEEP_OPEN, 1) != 0) {
+            startMarker(MARKER_STEPS);
+        } else {
+            skipped("marker", "switched off");
+        }
+        if (getInt(KEY_EARLY, 1) != 0) {
+            prepare(style);
+        } else {
+            skipped("early lock image", "switched off");
+        }
+    }
+
+    /** A speed-up that does nothing must be visible in the log. */
+    private static void skipped(String what, String why) {
+        Slog.d(TAG, what + " skipped: " + why);
+    }
+
+    /** Draws the image into the file; update() commits it, and again if it has changed by then. */
+    private void prepare(int style) {
+        try {
+            if (style == STYLE_WALLPAPER) refreshPicture();
+            State s = readState(style);
+            if (drawFile(s)) mReady = s.exact();
+        } catch (RuntimeException e) {
+            Slog.e(TAG, "early lock image failed", e);
+        }
+    }
+
+    private boolean drawFile(State s) {
+        Bitmap image = render(s);
+        try {
+            return writeImage(image);
+        } finally {
+            image.recycle();
+        }
+    }
+
+    // ---- marker frames ------------------------------------------------------------
+
+    private final Runnable mMarkerStep = this::markerStep;
+
+    private final Runnable mResend = () -> {
+        if (mPowerManager.isInteractive() && getInt(KEY_KEEP_OPEN, 1) != 0) startMarker(1);
+    };
+
+    private void startMarker(int steps) {
+        stopMarker();
+        mMarkerSteps = steps;
+        markerStep();
+    }
+
+    private void markerStep() {
+        if (mMarkerSteps <= 0 || displayState() != Display.STATE_ON) {
+            stopMarker();
+            return;
+        }
+        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
+            if (mMarker == null) {
+                mMarker = new SurfaceControl.Builder().setName(TAG + "Marker").setColorLayer()
+                        .setCallsite(TAG).build();
+                t.setLayerStack(mMarker, Display.DEFAULT_DISPLAY)
+                        .setLayer(mMarker, Integer.MAX_VALUE)
+                        .setSkipScreenshot(mMarker, true)
+                        .setWindowCrop(mMarker, 2, 2)
+                        .show(mMarker);
+            }
+            float grey = mMarkerSteps % 2 == 0 ? 0.5f : 0.3f;
+            t.setColor(mMarker, new float[] {grey, grey, grey}).apply();
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "marker frame failed: " + e.getMessage());
+            mMarkerSteps = 0;
+        }
+        mMarkerSteps--;
+        mHandler.postDelayed(mMarkerStep, MARKER_STEP_MS);
+    }
+
+    private void stopMarker() {
+        mHandler.removeCallbacks(mMarkerStep);
+        mHandler.removeCallbacks(mResend);
+        mMarkerSteps = 0;
+        if (mMarker == null) return;
+        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
+            t.remove(mMarker).apply();
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "marker not removed: " + e.getMessage());
+        }
+        mMarker = null;
+    }
+
+    // ---- early panel start ----------------------------------------------------------
+
+    private final Runnable mPanelEarly = this::panelEarly;
+
+    /** Face unlock searches (its state for the lock screen); called on a binder thread. */
+    void onFaceRunning(boolean running) {
+        mFaceRunning = running;
+    }
+
+    void onKeyguardGoingAway() {
+        mKeyguardLeaving = true;
+        mHandler.removeCallbacks(mPanelEarly);
+    }
+
+    private void schedulePanelEarly() {
+        if (getInt(KEY_PANEL_EARLY, 1) == 0) {
+            skipped("early panel start", "switched off");
+            return;
+        }
+        PowerManagerInternal power = LocalServices.getService(PowerManagerInternal.class);
+        PowerManager.WakeData wake = power == null ? null : power.getLastWakeup();
+        // A fingerprint wake-up is recognised already: the display comes on at once.
+        if (wake == null || wake.wakeReason != PowerManager.WAKE_REASON_POWER_BUTTON) {
+            skipped("early panel start", wake == null ? "no wake-up data" : "woken by "
+                    + PowerManager.wakeReasonToString(wake.wakeReason));
+            return;
+        }
+        long at = Math.max(SystemClock.uptimeMillis(), wake.wakeTime + PANEL_EARLY_DELAY_MS);
+        mHandler.postAtTime(mPanelEarly, at);
+    }
+
+    /**
+     * Power button, and face unlock still searches: SystemUI holds the display off meanwhile.
+     * Committing the image that is on the panel already makes the composer power the panel up
+     * and get through the 0.82 s before it may draw. The unlocked screen follows ~0.4 s after
+     * the image; without this it needs ~1.1 s after the display is on.
+     */
+    private void panelEarly() {
+        long now = SystemClock.elapsedRealtime();
+        String why = null;
+        if (!mPowerManager.isInteractive()) {
+            why = "asleep again";
+        } else if (displayState() != Display.STATE_OFF) {
+            why = "display is on";
+        } else if (!mFaceRunning) {
+            why = "face unlock is not searching";
+        } else if (mKeyguardLeaving) {
+            why = "unlocked already";
+        } else if (mShuttingDown) {
+            why = "switching off";
+        } else if (!mFileOnPanel) {
+            why = "the file is not the image on the panel";
+        } else if (mColourActive.getAsBoolean()
+                || getInt(KEY_STYLE, STYLE_WALLPAPER) == STYLE_CURRENT) {
+            why = "colour screen or style: current screen";
+        } else if (now - mLastCommit < PANEL_BUSY_MS) {
+            why = "last lock image only " + (now - mLastCommit) + " ms ago"; // panel still busy
+        }
+        if (why != null) {
+            skipped("early panel start", why);
+            return;
+        }
+        if (commit()) {
+            mLastCommit = now;
+            Slog.d(TAG, "early panel start");
         }
     }
 
@@ -518,6 +788,13 @@ final class LockScreen {
         mTickScheduled = true;
     }
 
+    private void onCommitted() {
+        mReady = null;
+        mFileOnPanel = true;
+        mStale = false;
+        mLastCommit = SystemClock.elapsedRealtime();
+    }
+
     private void update(boolean screenJustOff) {
         if (!mScreenOff) return;
         if (mShuttingDown) {
@@ -529,20 +806,44 @@ final class LockScreen {
         // Reading the state needs no wake lock (the alarm holds one while this runs); only the
         // composer, which draws after commit(), needs the CPU up for a while.
         try {
+            // Drawn a moment ago: commit first. Reading the state again takes ~10 ms, in which the
+            // composer may power the panel down (seen 2026-12-26: closed 1 ms before the commit).
+            String committed = null;
+            if (screenJustOff && mReady != null && !mPowerManager.isInteractive()) {
+                mWakeLock.acquire(WAKE_LOCK_MS);
+                String ready = mReady;
+                if (commit()) {
+                    committed = ready;
+                    onCommitted();
+                    Slog.d(TAG, "lock image committed (drawn early)");
+                } else {
+                    mWakeLock.release();
+                }
+            }
             if (style == STYLE_WALLPAPER) refreshPicture();
             State s = readState(style);
+            if (committed != null) {
+                // Changed since it was drawn (rare): the right image follows below.
+                boolean right = s.exact().equals(committed);
+                mLastKey = right ? s.key : null;
+                if (!right) Slog.d(TAG, "lock image changed meanwhile, drawn again");
+            }
             if (!s.key.equals(mLastKey)) {
-                Bitmap image = render(s);
-                try {
-                    mWakeLock.acquire(WAKE_LOCK_MS);
-                    if (writeImage(image) && commit()) {
-                        mLastKey = s.key;
-                        Slog.d(TAG, "lock image committed");
-                    } else {
-                        mWakeLock.release();
-                    }
-                } finally {
-                    image.recycle();
+                mWakeLock.acquire(WAKE_LOCK_MS);
+                boolean drawn = drawFile(s);
+                if (mPowerManager.isInteractive()) {
+                    // Woken meanwhile: no lock image under the finger. The next sleep draws it,
+                    // also when the display does not come on before (onAwakeChanged).
+                    mWakeLock.release();
+                    mLastKey = null;
+                    return;
+                }
+                if (drawn && commit()) {
+                    mLastKey = s.key;
+                    onCommitted();
+                    Slog.d(TAG, "lock image committed");
+                } else {
+                    mWakeLock.release();
                 }
             }
             if (s.nextUpdate > 0) scheduleTick(s.nextUpdate);
@@ -637,6 +938,19 @@ final class LockScreen {
         int clockBg;
         String key;
         long nextUpdate;
+
+        /**
+         * Everything the image shows: the key only has the packages of the notifications, but
+         * their icons differ (and one of them may just have become hidden).
+         */
+        String exact() {
+            StringBuilder sb = new StringBuilder(key);
+            for (StatusBarNotification sbn : notifications) {
+                sb.append('|').append(sbn.getKey()).append('@').append(sbn.getPostTime());
+            }
+            if (media != null) sb.append('|').append(media.getKey());
+            return sb.toString();
+        }
     }
 
     private State readState(int style) {
@@ -889,7 +1203,10 @@ final class LockScreen {
     }
 
     private String summaryText() {
-        long minutes = mScreenOnMs / 60000;
+        // The image is drawn before the display is off: count the time since it came on.
+        long onMs = mScreenOnMs
+                + (mScreenOnSince >= 0 ? SystemClock.elapsedRealtime() - mScreenOnSince : 0);
+        long minutes = onMs / 60000;
         String on = minutes >= 60 ? (minutes / 60) + " h " + (minutes % 60) + " min"
                 : minutes + " min";
         return "Unlocked " + mUnlocks + (mUnlocks == 1 ? " time" : " times") + " · screen on "
@@ -1210,6 +1527,8 @@ final class LockScreen {
 
     // The composer reads the file through the same page cache: no fsync needed.
     private boolean writeImage(Bitmap bmp) {
+        mReady = null;
+        mFileOnPanel = false;
         if (mPixels == null) mPixels = new int[WIDTH * HEIGHT];
         if (mRaw == null) {
             mRaw = ByteBuffer.allocate(WIDTH * HEIGHT * 2).order(ByteOrder.LITTLE_ENDIAN);

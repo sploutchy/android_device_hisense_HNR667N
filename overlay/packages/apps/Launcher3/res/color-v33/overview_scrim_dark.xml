@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Background of the recent apps screen when blur is off: a mid grey in AOSP. Use the surface
+     colour of the chosen style (black with the E-ink colours). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@android:color/system_surface_dim_dark" />
+</selector>

@@ -1,0 +1,67 @@
+From 6f1495321896f195abc3a2d9b9f40d7ccc78c113 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:32:53 +0100
+Subject: [PATCH 5/5] SystemUI: use the light wallpaper theme on the lock
+ screen
+
+With shade_window_goes_around the shade window has its own context, which
+always kept Theme.SystemUI. The lock screen's status bar and lock icon
+therefore stayed white on a light wallpaper.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../statusbar/phone/CentralSurfacesImpl.java      | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java
+index 75f6112..f6d3997 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/CentralSurfacesImpl.java
+@@ -172,6 +172,7 @@ import com.android.systemui.shade.NotificationShadeWindowView;
+ import com.android.systemui.shade.NotificationShadeWindowViewController;
+ import com.android.systemui.shade.QuickSettingsController;
+ import com.android.systemui.shade.ShadeController;
++import com.android.systemui.shade.ShadeDisplayAware;
+ import com.android.systemui.shade.ShadeExpansionChangeEvent;
+ import com.android.systemui.shade.ShadeExpansionListener;
+ import com.android.systemui.shade.ShadeExpansionStateManager;
+@@ -280,6 +281,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
+     private static final UiEventLogger sUiEventLogger = new UiEventLoggerImpl();
+ 
+     private final Context mContext;
++    private final Context mShadeContext;
++    private final ConfigurationController mShadeConfigurationController;
+     private final LockscreenShadeTransitionController mLockscreenShadeTransitionController;
+     private final DeviceStateManager mDeviceStateManager;
+     private final Lazy<CentralSurfacesCommandQueueCallbacks> mCommandQueueCallbacksLazy;
+@@ -720,9 +723,13 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
+             EmergencyGestureIntentFactory emergencyGestureIntentFactory,
+             QuickAccessWalletController walletController,
+             WindowManager windowManager,
+-            WindowManagerProvider windowManagerProvider
++            WindowManagerProvider windowManagerProvider,
++            @ShadeDisplayAware Context shadeContext,
++            @ShadeDisplayAware ConfigurationController shadeConfigurationController
+     ) {
+         mContext = context;
++        mShadeContext = shadeContext;
++        mShadeConfigurationController = shadeConfigurationController;
+         mNotificationsController = notificationsController;
+         mFragmentService = fragmentService;
+         mLightBarController = lightBarController;
+@@ -2369,6 +2376,12 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
+             mContext.setTheme(themeResId);
+             mConfigurationController.notifyThemeChanged();
+         }
++        // With ShadeWindowGoesAround the shade window, and the lock screen in it, has its own
++        // context: without this its status bar and lock icon stay white on a light wallpaper.
++        if (mShadeContext != mContext && mShadeContext.getThemeResId() != themeResId) {
++            mShadeContext.setTheme(themeResId);
++            mShadeConfigurationController.notifyThemeChanged();
++        }
+     }
+ 
+     private void updateDozingState() {
+-- 
+2.53.0
+

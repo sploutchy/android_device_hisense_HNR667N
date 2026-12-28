@@ -1,0 +1,423 @@
+From e7dde850f3bc516125a0a7c400b149ae5044e748 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:32:53 +0100
+Subject: [PATCH 4/5] SystemUI: optional outlines and lock screen dimming
+
+For panels that dither light greys (e-ink), with a theme whose surfaces
+are plain white or black:
+- config_outlineInactiveQsControls (default false): thin outline around
+  quick settings tiles that are not filled with the accent colour, the
+  auto brightness button, the empty part of the brightness bar and of the
+  volume panel's sliders, notifications, and the power menu buttons, which
+  are then not filled.
+- config_keyguardWallpaperDimPercent (default 20, as before): how much the
+  wallpaper is darkened on the lock screen.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../volume/ui/composable/VolumeSlider.kt      |  3 +
+ packages/SystemUI/res/values/config.xml       |  9 ++-
+ .../brightness/ui/compose/BrightnessSlider.kt | 49 ++++++++++++++++
+ .../GlobalActionsDialogLite.java              | 20 +++++--
+ .../qs/panels/ui/compose/infinitegrid/Tile.kt |  9 ++-
+ .../row/NotificationBackgroundView.java       |  9 +++
+ .../statusbar/phone/ScrimController.java      | 11 +++-
+ .../ui/compose/VolumeDialogSliderTrack.kt     | 57 +++++++++++++++++++
+ 8 files changed, 158 insertions(+), 9 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt b/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt
+index 6e3567c..d24648c 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt
+@@ -55,6 +55,7 @@ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.booleanResource
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.semantics.CustomAccessibilityAction
+ import androidx.compose.ui.semantics.ProgressBarRangeInfo
+@@ -166,6 +167,8 @@ fun VolumeSlider(
+                             colors = materialSliderColors,
+                             isEnabled = state.isEnabled,
+                             trackSize = dimensions.trackHeight,
++                            outlineInactiveTrack =
++                                booleanResource(R.bool.config_outlineInactiveQsControls),
+                             activeTrackEndIcon =
+                                 state.icon?.let { icon ->
+                                     { iconsState ->
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index fe1a2e5..37821b8 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1195,10 +1195,17 @@
+          (keep below config_keyguardDrawnTimeout). -->
+     <bool name="config_holdScreenOnForFaceAuth">false</bool>
+     <integer name="config_holdScreenOnFaceStartMs">400</integer>
+-    <integer name="config_holdScreenOnFaceMaxMs">800</integer>
++    <integer name="config_holdScreenOnFaceMaxMs">2000</integer>
+     <!-- With config_holdScreenOnForFaceAuth: when face unlock does not succeed during the hold,
+          show the PIN/pattern/password bouncer (drawn before the display comes on) instead of
+          the keyguard. -->
+     <bool name="config_holdScreenOnFaceFailBouncer">false</bool>
++    <!-- How much the wallpaper is darkened on the lock screen, in percent. -->
++    <integer name="config_keyguardWallpaperDimPercent">20</integer>
++    <!-- Draw a thin outline around quick settings tiles that are not filled with the accent
++         colour, around the empty part of the brightness bar and of the volume panel's sliders,
++         around notifications, and around the (then unfilled) power menu buttons, for themes where
++         these have the same colour as the panel behind them. -->
++    <bool name="config_outlineInactiveQsControls">false</bool>
+ 
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt b/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
+index 9ee47cf..46ad22d 100644
+--- a/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
++++ b/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
+@@ -31,6 +31,7 @@ import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.animation.core.animateFloatAsState
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.gestures.Orientation
+ import androidx.compose.foundation.interaction.DragInteraction
+@@ -72,11 +73,14 @@ import androidx.compose.ui.draw.drawWithCache
+ import androidx.compose.ui.draw.drawWithContent
+ import androidx.compose.ui.geometry.CornerRadius
+ import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.RoundRect
+ import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.ColorFilter
++import androidx.compose.ui.graphics.Path
+ import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.compose.ui.graphics.drawscope.DrawScope
++import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.drawscope.scale
+ import androidx.compose.ui.graphics.drawscope.translate
+ import androidx.compose.ui.graphics.painter.BitmapPainter
+@@ -85,6 +89,7 @@ import androidx.compose.ui.graphics.painter.Painter
+ import androidx.compose.ui.input.pointer.pointerInteropFilter
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalView
++import androidx.compose.ui.res.booleanResource
+ import androidx.compose.ui.res.colorResource
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.res.painterResource
+@@ -200,6 +205,7 @@ fun BrightnessSlider(
+         }
+     val activeIconColor = colors.activeTickColor
+     val inactiveIconColor = colors.inactiveTickColor
++    val outlineInactiveTrack = booleanResource(R.bool.config_outlineInactiveQsControls)
+     // Offset from the right
+     val trackIcon: DrawScope.(Offset, Color, Float) -> Unit = remember {
+         { offset, color, alpha ->
+@@ -351,6 +357,14 @@ fun BrightnessSlider(
+                                 val activeTrackWidth = activeTrackEnd - activeTrackStart
+                                 val inactiveTrackWidth = inactiveTrackEnd - inactiveTrackStart
+ 
++                                if (outlineInactiveTrack) {
++                                    trackOutline(
++                                        inactiveTrackStart,
++                                        inactiveTrackEnd,
++                                        inactiveIconColor,
++                                    )
++                                }
++
+                                 if (
+                                     IconSize.toSize().width <
+                                         inactiveTrackWidth - IconPadding.toPx() * 2
+@@ -399,6 +413,32 @@ fun BrightnessSlider(
+     }
+ }
+ 
++/** Outline of the inactive track, with the same corners as the track itself. */
++private fun DrawScope.trackOutline(start: Float, end: Float, color: Color) {
++    val stroke = 1.dp.toPx()
++    if (end - start <= 2 * stroke) return
++    val inner = CornerRadius(2.dp.toPx())
++    val outer = CornerRadius(SliderTrackRoundedCorner.toPx())
++    val outline =
++        Path().apply {
++            addRoundRect(
++                RoundRect(
++                    left = start + stroke / 2,
++                    top = stroke / 2,
++                    right = end - stroke / 2,
++                    bottom = size.height - stroke / 2,
++                    topLeftCornerRadius = inner,
++                    topRightCornerRadius = outer,
++                    bottomRightCornerRadius = outer,
++                    bottomLeftCornerRadius = inner,
++                )
++            )
++        }
++    scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
++        drawPath(outline, color, style = Stroke(stroke))
++    }
++}
++
+ private fun Modifier.sliderBackground(color: Color) = drawWithCache {
+     val offsetAround = SliderBackgroundFrameSize.toSize()
+     val newSize = Size(size.width + 2 * offsetAround.width, size.height + 2 * offsetAround.height)
+@@ -463,6 +503,15 @@ private fun drawAutoBrightnessButton(
+             .size(45.dp)
+             .clip(RoundedCornerShape(animatedCornerRadius))
+             .background(backgroundColor)
++            .thenIf(
++                !autoMode && booleanResource(R.bool.config_outlineInactiveQsControls)
++            ) {
++                Modifier.border(
++                    1.dp,
++                    iconTint,
++                    RoundedCornerShape(animatedCornerRadius),
++                )
++            }
+             .clickable(
+                 interactionSource = remember { MutableInteractionSource() },
+                 indication = null, // Disable ripple effect
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+index 2a12c0d..4e97a95 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+@@ -64,6 +64,7 @@ import android.graphics.Shader;
+ import android.graphics.Typeface;
+ import android.graphics.drawable.BitmapDrawable;
+ import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
+ import android.media.AudioManager;
+ import android.os.Binder;
+ import android.os.Build;
+@@ -2394,11 +2395,20 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+                 if (!isTv()) {
+                     // On TV the background is a state list that highlights the focused item, so
+                     // a single color tint would flatten it and hide the focus indication.
+-                    mIconView.setBackgroundTintList(
+-                            ColorStateList.valueOf(
+-                                    context.getColor(R.color.materialColorSurfaceContainerHighest)
+-                            )
+-                    );
++                    if (context.getResources().getBoolean(com.android.systemui.res.R.bool
++                            .config_outlineInactiveQsControls)) {
++                        GradientDrawable outlined = new GradientDrawable();
++                        outlined.setShape(GradientDrawable.OVAL);
++                        outlined.setColor(context.getColor(R.color.materialColorSurface));
++                        outlined.setStroke(Math.max(1, Math.round(
++                                context.getResources().getDisplayMetrics().density)),
++                                textAndIconColor);
++                        mIconView.setBackground(outlined);
++                    } else {
++                        mIconView.setBackgroundTintList(
++                                ColorStateList.valueOf(context.getColor(
++                                        R.color.materialColorSurfaceContainerHighest)));
++                    }
+                 }
+                 mIconView.setImageTintList(ColorStateList.valueOf(textAndIconColor));
+             }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
+index 1d254bf..f7575d3 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
+@@ -28,6 +28,7 @@ import androidx.compose.animation.animateColorAsState
+ import androidx.compose.animation.core.animateDpAsState
+ import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.combinedClickable
+ import androidx.compose.foundation.gestures.Orientation
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+@@ -71,6 +72,7 @@ import androidx.compose.ui.semantics.stateDescription
+ import androidx.compose.ui.semantics.toggleableState
+ import androidx.compose.ui.unit.Density
+ import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.res.booleanResource
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.util.trace
+ import com.android.app.tracing.coroutines.launchTraced as launch
+@@ -200,6 +202,10 @@ fun ContentScope.Tile(
+         val tileShape by TileDefaults.animateTileShapeAsState(uiState.state)
+         val animatedColor by animateColorAsState(colors.background, label = "QSTileBackgroundColor")
+         val isDualTarget = uiState.handlesSecondaryClick
++        val showOutline =
++            booleanResource(R.bool.config_outlineInactiveQsControls) &&
++                colors.background != MaterialTheme.colorScheme.primary
++        val outlineColor = MaterialTheme.colorScheme.onSurface
+ 
+         val surfaceRevealModifier: Modifier
+         val contentRevealModifier: Modifier
+@@ -233,7 +239,8 @@ fun ContentScope.Tile(
+                             orientation = Orientation.Horizontal,
+                             bounceEnd = currentBounceableInfo!!.bounceEnd,
+                         )
+-                    },
++                    }
++                    .thenIf(showOutline) { Modifier.border(1.dp, outlineColor, tileShape) },
+         ) { expandable ->
+             // Use main click on long press for small, available dual target tiles.
+             // Open settings otherwise.
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+index a198758..2e83718 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+@@ -74,6 +74,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
+     private final ColorStateList mLightColoredStatefulColors;
+     private final ColorStateList mDarkColoredStatefulColors;
+     private int mNormalColor;
++    private final int mOutlineWidth;
+     private final int convexR = 9;
+     private final int concaveR = 22;
+ 
+@@ -94,6 +95,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
+                     com.android.internal.R.color.materialColorSurfaceContainerHigh);
+         }
+         mFocusOverlayStroke = getResources().getDimension(R.dimen.notification_focus_stroke_width);
++        mOutlineWidth = getResources().getBoolean(R.bool.config_outlineInactiveQsControls)
++                ? Math.max(1, Math.round(getResources().getDisplayMetrics().density)) : 0;
+     }
+ 
+     @Override
+@@ -277,6 +280,12 @@ public class NotificationBackgroundView extends View implements Dumpable,
+         mBackground.mutate();
+         if (mBackground != null) {
+             mBackground.setCallback(this);
++            if (mOutlineWidth > 0) {
++                // On the stateful layer, because the base layer can get a tint that also colors
++                // its stroke.
++                ((GradientDrawable) getStatefulBackgroundLayer().mutate()).setStroke(mOutlineWidth,
++                        mContext.getColor(com.android.internal.R.color.materialColorOnSurface));
++            }
+             setTint(mTintColor);
+         }
+         if (mBackground instanceof RippleDrawable) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/ScrimController.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/ScrimController.java
+index 0d953a3..d2d8e2a 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/ScrimController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/ScrimController.java
+@@ -466,6 +466,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
+         behindScrim.enableBottomEdgeConcave(mClipsQsScrim);
+         mNotificationsScrim.enableRoundedCorners(true);
+ 
++        mScrimBehindAlphaKeyguard = getDefaultKeyguardScrimAlpha();
+         final ScrimState[] states = ScrimState.values();
+         for (ScrimState scrimState : states) {
+             scrimState.init(mScrimInFront, mScrimBehind, mDozeParameters, mDockManager);
+@@ -752,11 +753,16 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
+     protected void applyCompositeAlphaOnScrimBehindKeyguard() {
+         int compositeAlpha = ColorUtils.compositeAlpha(
+                 (int) (255 * mAdditionalScrimBehindAlphaKeyguard),
+-                (int) (255 * KEYGUARD_SCRIM_ALPHA));
++                (int) (255 * getDefaultKeyguardScrimAlpha()));
+         float keyguardScrimAlpha = (float) compositeAlpha / 255;
+         setScrimBehindValues(keyguardScrimAlpha);
+     }
+ 
++    private float getDefaultKeyguardScrimAlpha() {
++        return mContext.getResources().getInteger(R.integer.config_keyguardWallpaperDimPercent)
++                / 100f;
++    }
++
+     /**
+      * Sets the scrim behind alpha keyguard values. This is how much the keyguard will be dimmed.
+      *
+@@ -1701,7 +1707,8 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
+ 
+     private void onThemeChanged() {
+         updateThemeColors();
+-        scheduleUpdate();
++        // The default alpha can differ between the light and the dark theme.
++        applyCompositeAlphaOnScrimBehindKeyguard();
+     }
+ 
+     @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
+index 28557c8..1bba02e 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
+@@ -33,6 +33,13 @@ import androidx.compose.runtime.MutableState
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.drawWithContent
++import androidx.compose.ui.geometry.CornerRadius
++import androidx.compose.ui.geometry.RoundRect
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.graphics.drawscope.scale
+ import androidx.compose.ui.layout.Layout
+ import androidx.compose.ui.layout.Measurable
+ import androidx.compose.ui.layout.MeasurePolicy
+@@ -59,6 +66,7 @@ fun SliderTrack(
+     trackInsideCornerSize: Dp = 2.dp,
+     trackSize: Dp = 40.dp,
+     isVertical: Boolean = false,
++    outlineInactiveTrack: Boolean = false,
+     activeTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
+     activeTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
+     inactiveTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
+@@ -94,6 +102,20 @@ fun SliderTrack(
+                                 Modifier.height(trackSize)
+                             }
+                         )
++                        .then(
++                            if (outlineInactiveTrack && !isVertical) {
++                                Modifier.inactiveTrackOutline(
++                                    sliderState,
++                                    if (isEnabled) colors.inactiveTickColor
++                                    else colors.disabledInactiveTickColor,
++                                    thumbTrackGapSize,
++                                    trackCornerSize,
++                                    trackInsideCornerSize,
++                                )
++                            } else {
++                                Modifier
++                            }
++                        )
+                         .layoutId(Contents.Track),
+             )
+ 
+@@ -130,6 +152,41 @@ fun SliderTrack(
+     )
+ }
+ 
++/** Outline of the inactive part of a horizontal track, with the same corners as the track itself. */
++@OptIn(ExperimentalMaterial3Api::class)
++private fun Modifier.inactiveTrackOutline(
++    sliderState: SliderState,
++    color: Color,
++    gapSize: Dp,
++    cornerSize: Dp,
++    insideCornerSize: Dp,
++): Modifier = drawWithContent {
++    drawContent()
++    val stroke = 1.dp.toPx()
++    val start = size.width * sliderState.coercedValueAsFraction + gapSize.toPx()
++    if (size.width - start <= 2 * stroke) return@drawWithContent
++    val inner = CornerRadius(insideCornerSize.toPx())
++    val outer = CornerRadius(cornerSize.toPx())
++    val outline =
++        Path().apply {
++            addRoundRect(
++                RoundRect(
++                    left = start + stroke / 2,
++                    top = stroke / 2,
++                    right = size.width - stroke / 2,
++                    bottom = size.height - stroke / 2,
++                    topLeftCornerRadius = inner,
++                    topRightCornerRadius = outer,
++                    bottomRightCornerRadius = outer,
++                    bottomLeftCornerRadius = inner,
++                )
++            )
++        }
++    scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
++        drawPath(outline, color, style = Stroke(stroke))
++    }
++}
++
+ @Composable
+ private fun TrackIcon(
+     icon: (@Composable BoxScope.(sliderIconsState: SliderIconsState) -> Unit)?,
+-- 
+2.53.0
+

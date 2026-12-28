@@ -21,16 +21,22 @@ A hold belongs to one screen-on: the next screen-on or a screen-off ends it
 without effect, so a hold left over from a quick off/on cannot stop face
 authentication or show the bouncer for the next one.
 
+A fingerprint recognised while face authentication runs cancels it. That is not
+a failure: the hold then only waits for the keyguard to go away and never shows
+the bouncer. Face authentication that ends without a result gets 100 ms for a
+fingerprint result before it counts as failed.
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Change-Id: Icb5b7c4f3e6d46f62d0f0e32a33ff93c67d71261
 ---
  core/res/res/values/config.xml                |   6 +
  core/res/res/values/symbols.xml               |   1 +
  packages/SystemUI/res/values/config.xml       |  15 ++
- .../keyguard/mediator/ScreenOnCoordinator.kt  | 171 +++++++++++++++++-
+ .../keyguard/mediator/ScreenOnCoordinator.kt  | 201 +++++++++++++++++-
  .../DeviceEntryFaceAuthRepository.kt          |   7 +-
  .../display/DisplayPowerController.java       |  12 +-
- 6 files changed, 208 insertions(+), 4 deletions(-)
+ 6 files changed, 238 insertions(+), 4 deletions(-)
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
 index fbe4c3280..b468ca1f6 100644
@@ -62,7 +68,7 @@ index c3ef35717..24834d1bb 100644
    <!-- Allow windowIsFloating to fill screen. -->
    <java-symbol type="bool" name="config_allowFloatingWindowsFillScreen" />
 diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
-index e0bc1ec0e..607702c8c 100644
+index e0bc1ec0e..fe1a2e500 100644
 --- a/packages/SystemUI/res/values/config.xml
 +++ b/packages/SystemUI/res/values/config.xml
 @@ -1186,4 +1186,19 @@
@@ -86,14 +92,15 @@ index e0bc1ec0e..607702c8c 100644
 +
  </resources>
 diff --git a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
-index ad49fc94a..6a86f2c84 100644
+index ad49fc94a..d2bf30b82 100644
 --- a/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
 +++ b/packages/SystemUI/src/com/android/keyguard/mediator/ScreenOnCoordinator.kt
-@@ -17,6 +17,16 @@
+@@ -17,6 +17,17 @@
  package com.android.keyguard.mediator
  
  import android.annotation.BinderThread
 +import android.content.res.Resources
++import android.hardware.biometrics.BiometricFaceConstants
 +import android.hardware.biometrics.BiometricSourceType
 +import android.util.Log
 +import com.android.keyguard.KeyguardUpdateMonitor
@@ -106,7 +113,7 @@ index ad49fc94a..6a86f2c84 100644
  import android.os.Handler
  import android.os.Trace
  import com.android.systemui.Flags
-@@ -28,7 +38,10 @@ import com.android.systemui.unfold.SysUIUnfoldComponent
+@@ -28,7 +39,10 @@ import com.android.systemui.unfold.SysUIUnfoldComponent
  import com.android.systemui.util.concurrency.PendingTasksContainer
  import com.android.systemui.util.kotlin.getOrNull
  import java.util.Optional
@@ -117,7 +124,7 @@ index ad49fc94a..6a86f2c84 100644
  
  /**
   * Coordinates screen on/turning on animations for the KeyguardViewMediator. Specifically for screen
-@@ -42,7 +55,12 @@ class ScreenOnCoordinator
+@@ -42,7 +56,12 @@ class ScreenOnCoordinator
  constructor(
      unfoldComponent: Optional<SysUIUnfoldComponent>,
      @Main private val mainHandler: Handler,
@@ -131,7 +138,7 @@ index ad49fc94a..6a86f2c84 100644
  ) {
  
      private val foldAodAnimationController =
-@@ -51,6 +69,12 @@ constructor(
+@@ -51,6 +70,12 @@ constructor(
          unfoldComponent.map(SysUIUnfoldComponent::getFullScreenLightRevealAnimations).getOrNull()
      private val pendingTasks = PendingTasksContainer()
  
@@ -144,7 +151,7 @@ index ad49fc94a..6a86f2c84 100644
      /**
       * When turning on, registers tasks that may need to run before invoking [onDrawn]. This is
       * called on a binder thread from [com.android.systemui.keyguard.KeyguardService].
-@@ -66,6 +90,10 @@ constructor(
+@@ -66,6 +91,10 @@ constructor(
              it.onScreenTurningOn(pendingTasks.registerTask(it::class.java.simpleName))
          }
  
@@ -155,7 +162,7 @@ index ad49fc94a..6a86f2c84 100644
          if (EnsureWallpaperDrawnOnDisplaySwitch.isEnabled) {
              pendingDisplayChangeController.onScreenTurningOn(reason,
                  pendingTasks.registerTask("pending-display-change-controller"));
-@@ -91,8 +119,149 @@ constructor(
+@@ -91,8 +120,178 @@ constructor(
          foldAodAnimationController?.onScreenTurnedOn()
      }
  
@@ -170,7 +177,10 @@ index ad49fc94a..6a86f2c84 100644
 +     *   goes, or shortly after if the keyguard stays (no bypass). Not recognised, error, not
 +     *   started or timeout: released, the keyguard shows - or, with
 +     *   config_holdScreenOnFaceFailBouncer, the PIN/pattern/password bouncer, drawn before the
-+     *   display comes on (face auth keeps running behind it).
++     *   display comes on; face auth ends then.
++     * - Fingerprint recognised while face authentication runs (woken with the power button, which
++     *   carries the sensor): face authentication is cancelled, which is not a failure. Held until
++     *   the keyguard is gone, never the bouncer.
 +     */
 +    private fun maybeHoldForBiometricUnlock() {
 +        val generation = holdGeneration.incrementAndGet()
@@ -197,6 +207,8 @@ index ad49fc94a..6a86f2c84 100644
 +            lateinit var timeout: Runnable
 +            lateinit var notStarted: Runnable
 +            lateinit var recognised: Runnable
++            lateinit var stopped: Runnable
++            var biometricRecognised = false
 +            lateinit var cancel: () -> Unit
 +            fun finish(why: String, failed: Boolean = false) {
 +                if (done) return
@@ -210,11 +222,13 @@ index ad49fc94a..6a86f2c84 100644
 +                mainHandler.removeCallbacks(timeout)
 +                mainHandler.removeCallbacks(notStarted)
 +                mainHandler.removeCallbacks(recognised)
++                mainHandler.removeCallbacks(stopped)
 +                if (!current) {
 +                    Log.i(TAG, "out-of-date screen-on hold dropped: $why")
 +                    return
 +                }
-+                val bouncer = face && failed && kgState.isShowing && !kgState.isOccluded &&
++                val bouncer = face && failed && !biometricRecognised &&
++                    kgState.isShowing && !kgState.isOccluded &&
 +                    resources.getBoolean(R.bool.config_holdScreenOnFaceFailBouncer)
 +                Log.i(TAG, (if (fingerprint) "fingerprint" else "face") +
 +                    " screen-on hold released: $why" + (if (bouncer) ", bouncer" else ""))
@@ -229,7 +243,15 @@ index ad49fc94a..6a86f2c84 100644
 +            }
 +            timeout = Runnable { finish("timeout", failed = true) }
 +            notStarted = Runnable { if (!started) finish("face auth not started", failed = true) }
-+            recognised = Runnable { finish("face recognised, keyguard stays") }
++            recognised = Runnable { finish("recognised, keyguard stays") }
++            stopped = Runnable { finish("face auth stopped", failed = true) }
++            // Face auth ended without a result. The fingerprint that ended it may be reported just
++            // after: wait a moment before calling it a failure.
++            fun faceStopped() {
++                if (done || biometricRecognised) return
++                mainHandler.removeCallbacks(stopped)
++                mainHandler.postDelayed(stopped, FACE_STOPPED_GRACE_MS)
++            }
 +            kumCallback = object : KeyguardUpdateMonitorCallback() {
 +                override fun onBiometricRunningStateChanged(
 +                    running: Boolean,
@@ -238,8 +260,9 @@ index ad49fc94a..6a86f2c84 100644
 +                    if (!face || biometricSourceType != BiometricSourceType.FACE) return
 +                    if (running) {
 +                        started = true
++                        mainHandler.removeCallbacks(stopped)
 +                    } else if (started && !kum.getIsFaceAuthenticated()) {
-+                        finish("face auth stopped", failed = true)
++                        faceStopped()
 +                    }
 +                }
 +
@@ -248,13 +271,21 @@ index ad49fc94a..6a86f2c84 100644
 +                    biometricSourceType: BiometricSourceType?,
 +                    isStrongBiometric: Boolean
 +                ) {
-+                    if (face && biometricSourceType == BiometricSourceType.FACE) {
-+                        mainHandler.postDelayed(recognised, RECOGNISED_GRACE_MS)
-+                    }
++                    if (!face || done) return
++                    if (biometricSourceType != BiometricSourceType.FINGERPRINT &&
++                        biometricSourceType != BiometricSourceType.FACE) return
++                    // From here on only the keyguard going away counts, or the grace time.
++                    biometricRecognised = true
++                    mainHandler.removeCallbacks(timeout)
++                    mainHandler.removeCallbacks(notStarted)
++                    mainHandler.removeCallbacks(stopped)
++                    mainHandler.removeCallbacks(recognised)
++                    mainHandler.postDelayed(recognised, RECOGNISED_GRACE_MS)
 +                }
 +
 +                override fun onBiometricAuthFailed(biometricSourceType: BiometricSourceType?) {
-+                    if (face && biometricSourceType == BiometricSourceType.FACE) {
++                    if (face && !biometricRecognised &&
++                        biometricSourceType == BiometricSourceType.FACE) {
 +                        finish("not recognised", failed = true)
 +                    }
 +                }
@@ -264,7 +295,11 @@ index ad49fc94a..6a86f2c84 100644
 +                    errString: String?,
 +                    biometricSourceType: BiometricSourceType?
 +                ) {
-+                    if (face && biometricSourceType == BiometricSourceType.FACE) {
++                    if (!face || biometricRecognised ||
++                        biometricSourceType != BiometricSourceType.FACE) return
++                    if (msgId == BiometricFaceConstants.FACE_ERROR_CANCELED) {
++                        faceStopped()
++                    } else {
 +                        finish("error $msgId", failed = true)
 +                    }
 +                }
@@ -299,6 +334,7 @@ index ad49fc94a..6a86f2c84 100644
 +        private const val FINGERPRINT_MAX_MS = 1500L
 +        private const val RECOGNISED_GRACE_MS = 500L
 +        private const val BOUNCER_DRAW_MS = 150L
++        private const val FACE_STOPPED_GRACE_MS = 100L
 +        private val faceHold = MutableStateFlow(false)
 +
 +        /** True while the display is held off for face authentication (e-ink, see above). */
@@ -369,6 +405,3 @@ index e1f13b9f7..b95feeaed 100644
                  Trace.traceCounter(Trace.TRACE_TAG_POWER, "ScreenState", state);
  
                  String propertyKey = "debug.tracing.screen_state";
--- 
-2.43.0
-

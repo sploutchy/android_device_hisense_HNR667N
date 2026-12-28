@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 09:37:48 +0000
+Subject: [PATCH] ThemesStub: add an E-ink colour option
+
+Selects SchemeEink in frameworks/libs/systemui/monet.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ themes/res/values/color-bundles.xml  | 2 ++
+ themes/res/values/lineage_colors.xml | 3 +++
+ themes/res/values/strings.xml        | 3 +++
+ 3 files changed, 8 insertions(+)
+
+diff --git a/themes/res/values/color-bundles.xml b/themes/res/values/color-bundles.xml
+index 830e17a..05b29ef 100644
+--- a/themes/res/values/color-bundles.xml
++++ b/themes/res/values/color-bundles.xml
+@@ -28,6 +28,8 @@
+         <item>bundle1</item>
+         <item>bundle2</item>
+         <item>bundle3</item>
++        <!-- Before monochromatic: the last monochrome bundle is also offered as a wallpaper colour -->
++        <item>eink</item>
+         <item>monochromatic</item>
+         <item>rainbow1</item>
+         <item>rainbow2</item>
+diff --git a/themes/res/values/lineage_colors.xml b/themes/res/values/lineage_colors.xml
+index 2989fbf..91cc981 100644
+--- a/themes/res/values/lineage_colors.xml
++++ b/themes/res/values/lineage_colors.xml
+@@ -42,6 +42,9 @@
+     <color name="color_secondary_bundle2">#746BC1</color>
+     <color name="color_secondary_bundle3">#A66800</color>
+ 
++    <!-- SchemeEink.SEED in frameworks/libs/systemui/monet -->
++    <color name="color_primary_eink">#010101</color>
++    <color name="color_secondary_eink">#010101</color>
+     <color name="color_primary_monochromatic">#666666</color>
+ 
+     <color name="color_primary_rainbow1">#FFB2B5</color>
+diff --git a/themes/res/values/strings.xml b/themes/res/values/strings.xml
+index 31363f7..6e69d0b 100644
+--- a/themes/res/values/strings.xml
++++ b/themes/res/values/strings.xml
+@@ -24,6 +24,7 @@
+     <string name="rainbow_color_name_purple">Purple</string>
+     <string name="rainbow_color_name_magenta">Magenta</string>
+     <string name="monochromatic_name">Monochromatic</string>
++    <string name="eink_name">E-ink</string>
+ 
+     <string name="bundle_name_rainbow1" translatable="false">@string/rainbow_color_name_red</string>
+     <string name="bundle_name_rainbow2" translatable="false">@string/rainbow_color_name_orange</string>
+@@ -33,6 +34,7 @@
+     <string name="bundle_name_rainbow6" translatable="false">@string/rainbow_color_name_purple</string>
+     <string name="bundle_name_rainbow7" translatable="false">@string/rainbow_color_name_magenta</string>
+     <string name="bundle_name_monochromatic" translatable="false">@string/monochromatic_name</string>
++    <string name="bundle_name_eink" translatable="false">@string/eink_name</string>
+ 
+     <string name="color_style_rainbow1" translatable="false">RAINBOW</string>
+     <string name="color_style_rainbow2" translatable="false">RAINBOW</string>
+@@ -42,4 +44,5 @@
+     <string name="color_style_rainbow6" translatable="false">RAINBOW</string>
+     <string name="color_style_rainbow7" translatable="false">RAINBOW</string>
+     <string name="color_style_monochromatic" translatable="false">MONOCHROMATIC</string>
++    <string name="color_style_eink" translatable="false">MONOCHROMATIC</string>
+ </resources>
+-- 
+2.43.0
+

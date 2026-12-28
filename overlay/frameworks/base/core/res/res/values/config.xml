@@ -34,5 +34,11 @@
          Needs patches/frameworks_base/0001-*. -->
     <bool name="config_holdDisplayOffUntilDrawn">true</bool>
     <integer name="config_keyguardDrawnTimeout">2500</integer>
+    <!-- Default colours: the "E-ink" option of the style chooser (monochrome, highest contrast,
+         white or black surfaces; needs patches/frameworks_libs_systemui/0001-*). SystemUI stores
+         it once, before the setup wizard: a phone that is already set up keeps its colours. -->
+    <string-array name="theming_defaults" translatable="false">
+        <item>*|MONOCHROMATIC|#010101</item>
+    </string-array>
 
 </resources>
