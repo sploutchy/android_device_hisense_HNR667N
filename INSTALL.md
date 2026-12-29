@@ -23,6 +23,10 @@
 3. `adb shell am start-activity -n com.android.dynsystem/com.android.dynsystem.VerificationActivity -a android.os.image.action.START_INSTALL -d file:///storage/emulated/0/Download/gsi.zip --el KEY_USERDATA_SIZE 8589934592`
 4. Confirm on the phone, then "Restart" in the notification. A normal reboot returns to stock.
 
+> **Your saved fingerprints may be removed.** After a DSU test, the fingerprint of the installed system was gone and
+> had to be added again; PIN, face unlock, apps and data were still there. Know your PIN, pattern or password before
+> you start. Skip the screen lock, fingerprint and face in the DSU system, and never accept an offer to erase data.
+
 ## Permanent install (slot a) `WRITE` — experimental
 
 Replaces the stock Android on slot a and **wipes your data** (new system, new encryption). This has not
