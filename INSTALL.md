@@ -25,8 +25,8 @@
 
 ## Permanent install (slot a) `WRITE` — experimental
 
-Replaces the stock Android on slot a and **wipes your data** (new system, new encryption). Only the maintainer's
-own build has been installed this way so far; please report how it went.
+Replaces the stock Android on slot a and **wipes your data** (new system, new encryption). This has not
+been extensively tested; please report how it went.
 
 **Before you start**
 - Test the same release with DSU first.
