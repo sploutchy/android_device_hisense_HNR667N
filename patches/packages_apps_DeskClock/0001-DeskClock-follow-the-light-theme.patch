@@ -1,0 +1,691 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 19:32:53 +0100
+Subject: [PATCH] DeskClock: follow the light theme
+
+The app was always dark. The alarm, expired timer and screensaver screens
+stay dark.
+
+Surfaces have no grey of their own, so that nothing is dithered on an
+e-ink panel: cards, menus and buttons have an outline instead, the bottom
+bar a line, and alarms that are off are not faded. The icon of the selected
+tab uses the colour that belongs to the pill behind it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 1f7ab04..5021cbc 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -158,7 +158,8 @@
+             android:showOnLockScreen="true"
+ 	    android:showWhenLocked="true"
+             android:taskAffinity=""
+-            android:windowSoftInputMode="stateAlwaysHidden" />
++            android:windowSoftInputMode="stateAlwaysHidden"
++            android:theme="@style/Theme.DeskClock.AlwaysDark" />
+ 
+         <activity
+             android:name=".AlarmSelectionActivity"
+@@ -207,7 +208,8 @@
+             android:launchMode="singleInstance"
+             android:resizeableActivity="false"
+             android:showOnLockScreen="true"
+-            android:taskAffinity="" />
++            android:taskAffinity=""
++            android:theme="@style/Theme.DeskClock.AlwaysDark" />
+ 
+         <!-- Legacy broadcast receiver that honors old scheduled timers across app upgrade. -->
+         <receiver
+@@ -243,7 +245,8 @@
+             android:name=".ScreensaverActivity"
+             android:excludeFromRecents="true"
+             android:resizeableActivity="false"
+-            android:taskAffinity="" />
++            android:taskAffinity=""
++            android:theme="@style/Theme.DeskClock.AlwaysDark" />
+ 
+         <activity
+             android:name=".settings.ScreensaverSettingsActivity"
+diff --git a/res/color/tab_icon_tint_color.xml b/res/color/tab_icon_tint_color.xml
+new file mode 100644
+index 0000000..63d36e6
+--- /dev/null
++++ b/res/color/tab_icon_tint_color.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2016 The Android Open Source Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <!-- On the pill behind the selected tab, which has the colour colorSecondaryContainer. -->
++    <item android:state_selected="true" android:color="?attr/colorOnSecondaryContainer" />
++    <item android:color="?attr/colorOnSurfaceVariant" />
++</selector>
+diff --git a/res/color/tab_tint_color.xml b/res/color/tab_tint_color.xml
+index ef013a3..89eaa8e 100644
+--- a/res/color/tab_tint_color.xml
++++ b/res/color/tab_tint_color.xml
+@@ -17,5 +17,5 @@
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+     <item android:state_focused="true" android:color="?attr/colorPrimary" />
+     <item android:state_selected="true" android:color="?attr/colorPrimary" />
+-    <item android:color="@color/white_50p" />
++    <item android:color="?attr/colorOnSurfaceVariant" />
+ </selector>
+diff --git a/res/drawable/alarm_background.xml b/res/drawable/alarm_background.xml
+index c61bcb7..1748061 100644
+--- a/res/drawable/alarm_background.xml
++++ b/res/drawable/alarm_background.xml
+@@ -19,6 +19,7 @@
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+ 
+-    <solid android:color="?attr/colorSurfaceVariant" />
++    <solid android:color="?attr/colorSurface" />
++    <stroke android:width="1dp" android:color="?attr/colorOutline" />
+     <corners android:radius="28dp" />
+ </shape>
+diff --git a/res/drawable/bottom_bar_background.xml b/res/drawable/bottom_bar_background.xml
+new file mode 100644
+index 0000000..149b054
+--- /dev/null
++++ b/res/drawable/bottom_bar_background.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:drawable="?attr/colorSurface" />
++    <item android:gravity="top" android:height="1dp" android:drawable="?attr/colorOutline" />
++</layer-list>
+diff --git a/res/drawable/clock_analog_dial.xml b/res/drawable/clock_analog_dial.xml
+index 2a5f148..61e48f6 100644
+--- a/res/drawable/clock_analog_dial.xml
++++ b/res/drawable/clock_analog_dial.xml
+@@ -20,6 +20,6 @@
+         android:viewportHeight="1176.0"
+         android:viewportWidth="1176.0">
+     <path
+-        android:fillColor="#FFFFFFFF"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M588,104.9c65.2,0 128.5,12.8 188,38c57.5,24.3 109.2,59.2 153.6,103.5c44.4,44.4 79.2,96 103.5,153.6c25.2,59.5 38,122.8 38,188s-12.8,128.5 -38,188c-24.3,57.5 -59.2,109.2 -103.5,153.6c-44.4,44.4 -96,79.2 -153.6,103.5c-59.5,25.2 -122.8,38 -188,38s-128.5,-12.8 -188,-38c-57.5,-24.3 -109.2,-59.2 -153.6,-103.5c-44.4,-44.4 -79.2,-96 -103.5,-153.6c-25.2,-59.5 -38,-122.8 -38,-188s12.8,-128.5 38,-188c24.3,-57.5 59.2,-109.2 103.5,-153.6s96,-79.2 153.6,-103.5C459.5,117.7 522.8,104.9 588,104.9M588,78.9C306.8,78.9 78.9,306.8 78.9,588s227.9,509.1 509.1,509.1s509.1,-227.9 509.1,-509.1S869.2,78.9 588,78.9L588,78.9z" />
+ </vector>
+diff --git a/res/drawable/clock_analog_hour.xml b/res/drawable/clock_analog_hour.xml
+index 525dae9..d0ded95 100644
+--- a/res/drawable/clock_analog_hour.xml
++++ b/res/drawable/clock_analog_hour.xml
+@@ -20,6 +20,6 @@
+         android:viewportHeight="1176.0"
+         android:viewportWidth="1176.0">
+     <path
+-        android:fillColor="#FFFFFFFF"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M588,648.2L588,648.2c-4.4,0 -8,-3.6 -8,-8v-256c0,-4.4 3.6,-8 8,-8l0,0c4.4,0 8,3.6 8,8v256C596,644.6 592.4,648.2 588,648.2z" />
+ </vector>
+diff --git a/res/drawable/clock_analog_minute.xml b/res/drawable/clock_analog_minute.xml
+index 8f63be3..2d977f8 100644
+--- a/res/drawable/clock_analog_minute.xml
++++ b/res/drawable/clock_analog_minute.xml
+@@ -20,6 +20,6 @@
+         android:viewportHeight="1176.0"
+         android:viewportWidth="1176.0">
+     <path
+-        android:fillColor="#FFFFFFFF"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M588,647.9L588,647.9c-4.4,0 -8,-3.6 -8,-8v-448c0,-4.4 3.6,-8 8,-8l0,0c4.4,0 8,3.6 8,8v448C596,644.3 592.4,647.9 588,647.9z" />
+ </vector>
+diff --git a/res/drawable/ic_alarm_small.xml b/res/drawable/ic_alarm_small.xml
+index 6b7f705..c7d75fe 100644
+--- a/res/drawable/ic_alarm_small.xml
++++ b/res/drawable/ic_alarm_small.xml
+@@ -20,6 +20,6 @@
+         android:viewportHeight="24.0"
+         android:viewportWidth="24.0">
+     <path
+-        android:fillColor="#FFFFFFFF"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M22,5.72l-4.6,-3.86 -1.29,1.53 4.6,3.86L22,5.72zM7.88,3.39L6.6,1.86 2,5.71l1.29,1.53 4.59,-3.85zM12.5,8L11,8v6l4.75,2.85 0.75,-1.23 -4,-2.37L12.5,8zM12,4c-4.97,0 -9,4.03 -9,9s4.02,9 9,9c4.97,0 9,-4.03 9,-9s-4.03,-9 -9,-9zM12,20c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z" />
+ </vector>
+diff --git a/res/drawable/ic_caret_down.xml b/res/drawable/ic_caret_down.xml
+index 1d69a01..f9f4fe4 100644
+--- a/res/drawable/ic_caret_down.xml
++++ b/res/drawable/ic_caret_down.xml
+@@ -48,7 +48,7 @@
+                             android:translateY="-1">
+                             <path
+                                 android:name="caret_l_rect"
+-                                android:fillColor="#FFFFFFFF"
++                                android:fillColor="?attr/colorSurface"
+                                 android:pathData="M -1.0,-4.0 l 2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l -2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,-8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 Z"/>
+                         </group>
+                     </group>
+@@ -64,7 +64,7 @@
+                             android:translateY="1">
+                             <path
+                                 android:name="caret_r_rect"
+-                                android:fillColor="#FFFFFFFF"
++                                android:fillColor="?attr/colorSurface"
+                                 android:pathData="M -1.0,-4.0 l 2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l -2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,-8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 Z"/>
+                         </group>
+                     </group>
+diff --git a/res/drawable/ic_caret_up.xml b/res/drawable/ic_caret_up.xml
+index a8bb675..fb66b61 100644
+--- a/res/drawable/ic_caret_up.xml
++++ b/res/drawable/ic_caret_up.xml
+@@ -48,7 +48,7 @@
+                             android:translateY="-1">
+                             <path
+                                 android:name="caret02_l_rect"
+-                                android:fillColor="#FFFFFFFF"
++                                android:fillColor="?attr/colorSurface"
+                                 android:pathData="M -1.0,-4.0 l 2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l -2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,-8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 Z"/>
+                         </group>
+                     </group>
+@@ -64,7 +64,7 @@
+                             android:translateY="1">
+                             <path
+                                 android:name="caret02_r_rect"
+-                                android:fillColor="#FFFFFFFF"
++                                android:fillColor="?attr/colorSurface"
+                                 android:pathData="M -1.0,-4.0 l 2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l -2.0,0.0 c 0.0,0.0 0.0,0.0 0.0,0.0 l 0.0,-8.0 c 0.0,0.0 0.0,0.0 0.0,0.0 Z"/>
+                         </group>
+                     </group>
+diff --git a/res/drawable/ic_delete_small.xml b/res/drawable/ic_delete_small.xml
+index 27d3fc5..4d62483 100644
+--- a/res/drawable/ic_delete_small.xml
++++ b/res/drawable/ic_delete_small.xml
+@@ -20,12 +20,12 @@
+         android:viewportHeight="24.0"
+         android:viewportWidth="24.0">
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M9,20h6c1.66,0,3-1.34,3-3V6h0.5c0.41,0,0.75-0.34,0.75-0.75S18.91,4.5,18.5,4.5H18h-3l-1-1h-4l-1,1H6H5.5 c-0.41,0-0.75,0.34-0.75,0.75S5.09,6,5.5,6H6v11C6,18.66,7.34,20,9,20z M16.5,6v11c0,0.83-0.67,1.5-1.5,1.5H9 c-0.83,0-1.5-0.67-1.5-1.5V6H16.5z" />
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M13.97,16c0.41,0,0.75-0.34,0.75-0.75v-6.5c0-0.41-0.34-0.75-0.75-0.75s-0.75,0.34-0.75,0.75v6.5 C13.22,15.66,13.55,16,13.97,16z" />
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M10,16c0.41,0,0.75-0.34,0.75-0.75v-6.5C10.75,8.34,10.41,8,10,8S9.25,8.34,9.25,8.75v6.5C9.25,15.66,9.59,16,10,16z" />
+ </vector>
+diff --git a/res/drawable/ic_label.xml b/res/drawable/ic_label.xml
+index 4a120f2..3f43777 100644
+--- a/res/drawable/ic_label.xml
++++ b/res/drawable/ic_label.xml
+@@ -21,6 +21,6 @@
+     android:viewportHeight="24.0"
+     android:viewportWidth="24.0">
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M16,17H5V7H16L19.55,12M17.63,5.84C17.27,5.33 16.67,5 16,5H5A2,2 0 0,0 3,7V17A2,2 0 0,0 5,19H16C16.67,19 17.27,18.66 17.63,18.15L22,12L17.63,5.84Z" />
+ </vector>
+diff --git a/res/drawable/ic_noalarms.xml b/res/drawable/ic_noalarms.xml
+index 8f8ad27..f45a920 100644
+--- a/res/drawable/ic_noalarms.xml
++++ b/res/drawable/ic_noalarms.xml
+@@ -20,15 +20,15 @@
+         android:viewportHeight="480.0"
+         android:viewportWidth="480.0">
+     <path
+-        android:fillColor="@color/no_alarms"
++        android:fillColor="?attr/colorOnSurfaceVariant"
+         android:pathData="M42.2,120.5l93.2,-78.2l20.6,24.5l-93.2,78.2z" />
+     <path
+-        android:fillColor="@color/no_alarms"
++        android:fillColor="?attr/colorOnSurfaceVariant"
+         android:pathData="M417.2,145l-93.2,-78.2l20.6,-24.5l93.2,78.2z" />
+     <path
+-        android:fillColor="@color/no_alarms"
++        android:fillColor="?attr/colorOnSurfaceVariant"
+         android:pathData="M239.9,119.7c38.2,0 74.1,14.9 101.1,41.9c27,27 41.9,62.9 41.9,101.1s-14.9,74.1 -41.9,101.1c-27,27 -62.9,41.9 -101.1,41.9s-74.1,-14.9 -101.1,-41.9s-41.9,-62.9 -41.9,-101.1s14.9,-74.1 41.9,-101.1S201.7,119.7 239.9,119.7M239.9,87.7c-96.6,0 -175,78.4 -175,175s78.4,175 175,175s175,-78.4 175,-175S336.6,87.7 239.9,87.7L239.9,87.7z" />
+     <path
+-        android:fillColor="@color/no_alarms"
++        android:fillColor="?attr/colorOnSurfaceVariant"
+         android:pathData="M307.8,217.5l-22.7,-22.7l-45.2,45.2l-45.1,-45.2l-22.7,22.7l45.2,45.2l-45.2,45.1l22.7,22.7l45.1,-45.2l45.2,45.2l22.7,-22.7l-45.2,-45.1z" />
+ </vector>
+diff --git a/res/drawable/ic_ringtone.xml b/res/drawable/ic_ringtone.xml
+index 1810df2..4739b85 100644
+--- a/res/drawable/ic_ringtone.xml
++++ b/res/drawable/ic_ringtone.xml
+@@ -20,6 +20,6 @@
+         android:viewportWidth="24.0"
+         android:viewportHeight="24.0">
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M10,21H14A2,2 0 0,1 12,23A2,2 0 0,1 10,21M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M17,11A5,5 0 0,0 12,6A5,5 0 0,0 7,11V18H17V11M19.75,3.19L18.33,4.61C20.04,6.3 21,8.6 21,11H23C23,8.07 21.84,5.25 19.75,3.19M1,11H3C3,8.6 3.96,6.3 5.67,4.61L4.25,3.19C2.16,5.25 1,8.07 1,11Z" />
+ </vector>
+diff --git a/res/drawable/ic_ringtone_silent.xml b/res/drawable/ic_ringtone_silent.xml
+index fa62afd..cbf5a6c 100644
+--- a/res/drawable/ic_ringtone_silent.xml
++++ b/res/drawable/ic_ringtone_silent.xml
+@@ -20,6 +20,6 @@
+     android:viewportHeight="24.0"
+     android:viewportWidth="24.0">
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M22.11,21.46L2.39,1.73L1.11,3L5.83,7.72C5.29,8.73 5,9.86 5,11V17L3,19V20H18.11L20.84,22.73L22.11,21.46M7,18V11C7,10.39 7.11,9.79 7.34,9.23L16.11,18H7M10,21H14A2,2 0 0,1 12,23A2,2 0 0,1 10,21M8.29,5.09C8.82,4.75 9.4,4.5 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V15.8L17,13.8V11A5,5 0 0,0 12,6C11.22,6 10.45,6.2 9.76,6.56L8.29,5.09Z" />
+ </vector>
+diff --git a/res/drawable/ic_settings.xml b/res/drawable/ic_settings.xml
+index bddd946..0154b04 100644
+--- a/res/drawable/ic_settings.xml
++++ b/res/drawable/ic_settings.xml
+@@ -10,7 +10,7 @@
+     android:viewportHeight="960">
+ 
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M370,880L354,752Q341,747 329.5,740Q318,733 307,725L188,775L78,585L181,507Q180,500 180,493.5Q180,487 180,480Q180,473 180,466.5Q180,460 181,453L78,375L188,185L307,235Q318,227 330,220Q342,213 354,208L370,80L590,80L606,208Q619,213 630.5,220Q642,227 653,235L772,185L882,375L779,453Q780,460 780,466.5Q780,473 780,480Q780,487 780,493.5Q780,500 778,507L881,585L771,775L653,725Q642,733 630,740Q618,747 606,752L590,880L370,880ZM440,800L519,800L533,694Q564,686 590.5,670.5Q617,655 639,633L738,674L777,606L691,541Q696,527 698,511.5Q700,496 700,480Q700,464 698,448.5Q696,433 691,419L777,354L738,286L639,328Q617,305 590.5,289.5Q564,274 533,266L520,160L441,160L427,266Q396,274 369.5,289.5Q343,305 321,327L222,286L183,354L269,418Q264,433 262,448Q260,463 260,480Q260,496 262,511Q264,526 269,541L183,606L222,674L321,632Q343,655 369.5,670.5Q396,686 427,694L440,800ZM482,620Q540,620 581,579Q622,538 622,480Q622,422 581,381Q540,340 482,340Q423,340 382.5,381Q342,422 342,480Q342,538 382.5,579Q423,620 482,620ZM480,480L480,480Q480,480 480,480Q480,480 480,480L480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480L480,480L480,480Q480,480 480,480Q480,480 480,480L480,480L480,480L480,480Q480,480 480,480Q480,480 480,480L480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480L480,480L480,480Q480,480 480,480Q480,480 480,480L480,480L480,480Z" />
+ 
+ </vector>
+diff --git a/res/drawable/ic_vibrate.xml b/res/drawable/ic_vibrate.xml
+index da69e4d..3cc94fc 100644
+--- a/res/drawable/ic_vibrate.xml
++++ b/res/drawable/ic_vibrate.xml
+@@ -5,6 +5,6 @@
+     android:viewportWidth="24"
+     android:viewportHeight="24">
+     <path
+-        android:fillColor="#FFF"
++        android:fillColor="?attr/colorOnSurface"
+         android:pathData="M16,19H8V5H16M16.5,3H7.5A1.5,1.5 0 0,0 6,4.5V19.5A1.5,1.5 0 0,0 7.5,21H16.5A1.5,1.5 0 0,0 18,19.5V4.5A1.5,1.5 0 0,0 16.5,3M19,17H21V7H19M22,9V15H24V9M3,17H5V7H3M0,15H2V9H0V15Z" />
+ </vector>
+diff --git a/res/drawable/popup_background.xml b/res/drawable/popup_background.xml
+index 5bfdf58..5e0af11 100644
+--- a/res/drawable/popup_background.xml
++++ b/res/drawable/popup_background.xml
+@@ -3,5 +3,5 @@
+     android:shape="rectangle">
+ 
+     <corners android:radius="28dp" />
+-    <solid android:color="?attr/colorSurfaceVariant" />
++    <solid android:color="?attr/colorSurface" />
+ </shape>
+diff --git a/res/drawable/popup_menu_background.xml b/res/drawable/popup_menu_background.xml
+new file mode 100644
+index 0000000..28cf202
+--- /dev/null
++++ b/res/drawable/popup_menu_background.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++
++    <corners android:radius="28dp" />
++    <solid android:color="?attr/colorSurface" />
++    <stroke android:width="1dp" android:color="?attr/colorOutline" />
++</shape>
+diff --git a/res/layout-land/desk_clock.xml b/res/layout-land/desk_clock.xml
+index 148f568..7a284ea 100644
+--- a/res/layout-land/desk_clock.xml
++++ b/res/layout-land/desk_clock.xml
+@@ -131,9 +131,9 @@
+         android:id="@+id/bottom_view"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:background="?attr/colorSurfaceVariant"
++        android:background="@drawable/bottom_bar_background"
+         app:menu="@menu/bottom_navigation_menu"
+-        app:itemIconTint="@color/tab_tint_color"
++        app:itemIconTint="@color/tab_icon_tint_color"
+         app:itemTextColor="@color/tab_tint_color"
+         app:itemTextAppearanceActive="@style/navText"
+         app:itemTextAppearanceInactive="@style/navText"
+diff --git a/res/layout/alarm_clock.xml b/res/layout/alarm_clock.xml
+index 627ffa6..15b7056 100644
+--- a/res/layout/alarm_clock.xml
++++ b/res/layout/alarm_clock.xml
+@@ -42,7 +42,7 @@
+         android:gravity="center_horizontal"
+         android:paddingBottom="@dimen/fab_height"
+         android:text="@string/no_alarms"
+-        android:textColor="@color/no_alarms"
++        android:textColor="?attr/colorOnSurfaceVariant"
+         android:visibility="gone" />
+ 
+ </FrameLayout>
+diff --git a/res/layout/alarm_time_expanded.xml b/res/layout/alarm_time_expanded.xml
+index 22a7e95..53f3d30 100644
+--- a/res/layout/alarm_time_expanded.xml
++++ b/res/layout/alarm_time_expanded.xml
+@@ -192,8 +192,6 @@
+         android:layout_height="@dimen/touch_target_min_size"
+         android:layout_marginBottom="@dimen/alarm_clock_expanded_vertical_margin"
+         android:background="?selectableItemBackground"
+-        android:drawableStart="@drawable/ic_delete_small"
+-        android:drawablePadding="@dimen/alarm_horizontal_padding"
+         android:focusable="true"
+         android:gravity="start|center"
+         android:paddingStart="@dimen/icon_margin"
+@@ -201,6 +199,9 @@
+         android:text="@string/delete"
+         android:textAllCaps="false"
+         android:textAppearance="@style/body"
++        app:icon="@drawable/ic_delete_small"
++        app:iconPadding="@dimen/alarm_horizontal_padding"
++        app:iconTint="?attr/colorOnSurface"
+         app:layout_constraintBottom_toBottomOf="parent"
+         app:layout_constraintStart_toEndOf="@id/start_guide_thin"
+         app:layout_constraintTop_toBottomOf="@id/preemptive_dismiss_button" />
+diff --git a/res/layout/city_list_header.xml b/res/layout/city_list_header.xml
+index 2db78ef..6939b96 100644
+--- a/res/layout/city_list_header.xml
++++ b/res/layout/city_list_header.xml
+@@ -25,5 +25,5 @@
+     android:paddingStart="20dp"
+     android:text="@string/selected_cities_label"
+     android:textAlignment="viewStart"
+-    android:textColor="@color/white"
++    android:textColor="?attr/colorOnSurface"
+     android:textSize="20sp" />
+diff --git a/res/layout/city_list_item.xml b/res/layout/city_list_item.xml
+index 520ab32..11cd588 100644
+--- a/res/layout/city_list_item.xml
++++ b/res/layout/city_list_item.xml
+@@ -29,7 +29,7 @@
+         android:gravity="center"
+         android:textStyle="bold"
+         android:textSize="@dimen/label_text_size"
+-        android:textColor="@color/white" />
++        android:textColor="?attr/colorOnSurface" />
+     <CheckBox
+         android:id="@+id/city_onoff"
+         android:layout_height="wrap_content"
+diff --git a/res/layout/desk_clock.xml b/res/layout/desk_clock.xml
+index 9d45b56..3737b0c 100644
+--- a/res/layout/desk_clock.xml
++++ b/res/layout/desk_clock.xml
+@@ -121,9 +121,9 @@
+         android:id="@+id/bottom_view"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:background="?attr/colorSurfaceVariant"
++        android:background="@drawable/bottom_bar_background"
+         app:menu="@menu/bottom_navigation_menu"
+-        app:itemIconTint="@color/tab_tint_color"
++        app:itemIconTint="@color/tab_icon_tint_color"
+         app:itemTextColor="@color/tab_tint_color"
+         app:itemTextAppearanceActive="@style/navText"
+         app:itemTextAppearanceInactive="@style/navText"
+diff --git a/res/layout/desk_clock_saver.xml b/res/layout/desk_clock_saver.xml
+index c147bf7..b48cfef 100644
+--- a/res/layout/desk_clock_saver.xml
++++ b/res/layout/desk_clock_saver.xml
+@@ -20,7 +20,8 @@
+     android:id="@+id/saver_container"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+-    android:background="@color/black">
++    android:background="@color/black"
++    android:theme="@style/Theme.DeskClock.AlwaysDark">
+ 
+     <!--  Extra layout to let the clock float in the window -->
+     <LinearLayout
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 33a71dd..3700bda 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -19,25 +19,25 @@
+ 
+     <style name="no_alarms">
+         <item name="android:textSize">@dimen/no_alarm_font_size</item>
+-        <item name="android:textColor">@color/white_63p</item>
++        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+     </style>
+ 
+     <style name="display_time">
+         <item name="android:textSize">56sp</item>
+-        <item name="android:textColor">@color/white</item>
++        <item name="android:textColor">?attr/colorOnSurface</item>
+         <item name="android:fontFamily">sans-serif</item>
+         <item name="android:fontFeatureSettings">tnum</item>
+     </style>
+ 
+     <style name="world_clock_time">
+         <item name="android:textSize">48sp</item>
+-        <item name="android:textColor">@color/white</item>
++        <item name="android:textColor">?attr/colorOnSurface</item>
+         <item name="android:fontFamily">sans-serif-light</item>
+     </style>
+ 
+     <style name="body">
+         <item name="android:textSize">14sp</item>
+-        <item name="android:textColor">@color/white</item>
++        <item name="android:textColor">?attr/colorOnSurface</item>
+         <item name="android:fontFamily">sans-serif-medium</item>
+     </style>
+ 
+@@ -52,7 +52,7 @@
+     </style>
+ 
+     <style name="PrimaryLabelTextParentAppearance">
+-        <item name="android:textColor">@color/white</item>
++        <item name="android:textColor">?attr/colorOnSurface</item>
+         <item name="android:textSize">@dimen/label_text_size</item>
+     </style>
+ 
+@@ -97,7 +97,9 @@
+         <item name="layout_constraintDimensionRatio">1:1</item>
+         <item name="autoSizeMaxTextSize">36sp</item>
+         <item name="autoSizeTextType">uniform</item>
+-        <item name="backgroundTint">?attr/colorSurfaceVariant</item>
++        <item name="backgroundTint">?attr/colorSurface</item>
++        <item name="strokeColor">?attr/colorOutline</item>
++        <item name="strokeWidth">1dp</item>
+         <item name="android:textColor">?attr/colorOnSurface</item>
+     </style>
+ 
+@@ -108,8 +110,8 @@
+ 
+     <style name="Widget.TimePicker" parent="android:Widget.Material.TimePicker">
+         <item name="android:background">?attr/colorSurface</item>
+-        <item name="android:headerBackground">?attr/colorSurfaceVariant</item>
+-        <item name="android:numbersBackgroundColor">?attr/colorSurfaceVariant</item>
++        <item name="android:headerBackground">?attr/colorSurface</item>
++        <item name="android:numbersBackgroundColor">?attr/colorSurface</item>
+         <item name="android:numbersSelectorColor">?attr/colorAccent</item>
+     </style>
+ 
+@@ -119,7 +121,7 @@
+     </style>
+ 
+     <style name="DeskClock.Settings.DropDownSpinnerStyle" parent="@android:style/Widget.Material.Spinner">
+-        <item name="android:popupBackground">@drawable/popup_background</item>
++        <item name="android:popupBackground">@drawable/popup_menu_background</item>
+     </style>
+ 
+     <style name="TimerLabelTextAppearance" parent="SecondaryLabelTextAppearance">
+@@ -143,7 +145,7 @@
+     </style>
+ 
+     <style name="SnackBarStyle" parent="@style/Widget.Material3.Snackbar">
+-        <item name="backgroundTint">?attr/colorSurfaceVariant</item>
++        <item name="backgroundTint">?attr/colorPrimary</item>
+         <item name="android:layout_margin">@null</item>
+         <item name="android:layout_marginLeft">8.0dip</item>
+         <item name="android:layout_marginTop">8.0dip</item>
+@@ -152,11 +154,11 @@
+     </style>
+ 
+     <style name="SnackBarButtonStyle" parent="@style/Widget.Material3Expressive.Button.TextButton.Snackbar">
+-        <item name="android:textColor">?attr/colorPrimary</item>
++        <item name="android:textColor">?attr/colorOnPrimary</item>
+     </style>
+ 
+     <style name="SnackBarTextStyle" parent="@style/Widget.Material3.Snackbar.TextView">
+-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
++        <item name="android:textColor">?attr/colorOnPrimary</item>
+     </style>
+ 
+     <style name="TextAppearance.Title" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+diff --git a/res/values/themes.xml b/res/values/themes.xml
+index 9c481b7..ee11cfc 100644
+--- a/res/values/themes.xml
++++ b/res/values/themes.xml
+@@ -17,10 +17,36 @@
+ 
+ <resources>
+ 
+-    <style name="Theme.DeskClock" parent="Theme.Material3Expressive.DynamicColors.Dark.NoActionBar">
++    <style name="Theme.DeskClock" parent="Theme.Material3Expressive.DynamicColors.DayNight.NoActionBar">
+         <item name="android:colorBackgroundFloating">?attr/colorBackgroundFloating</item>
+-        <item name="android:navigationBarColor">?attr/colorSurfaceVariant</item>
+-        <item name="popupMenuBackground">@drawable/popup_background</item>
++        <item name="android:navigationBarColor">?attr/colorSurface</item>
++        <item name="popupMenuBackground">@drawable/popup_menu_background</item>
++        <item name="floatingActionButtonStyle">@style/Widget.DeskClock.FloatingActionButton</item>
++
++        <item name="android:timePickerStyle">@style/Widget.TimePicker</item>
++        <item name="android:windowBackground">?attr/colorSurface</item>
++        <item name="android:windowLightNavigationBar">?android:attr/isLightTheme</item>
++        <item name="android:windowLightStatusBar">?android:attr/isLightTheme</item>
++        <item name="android:windowContentOverlay">@null</item>
++
++        <item name="android:colorForeground">?attr/colorOnSurface</item>
++        <item name="colorBackgroundFloating">?attr/colorSurface</item>
++        <item name="colorControlActivated">?attr/colorPrimary</item>
++        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
++        <item name="colorPrimaryDark">?android:attr/colorBackground</item>
++
++        <item name="alertDialogTheme">@style/AlertDialogTheme</item>
++        <item name="snackbarStyle">@style/SnackBarStyle</item>
++        <item name="snackbarButtonStyle">@style/SnackBarButtonStyle</item>
++        <item name="snackbarTextViewStyle">@style/SnackBarTextStyle</item>
++        <item name="actionBarSize">64dp</item>
++    </style>
++
++    <!-- For the screens that show over the lock screen or as a screensaver. -->
++    <style name="Theme.DeskClock.AlwaysDark" parent="Theme.Material3Expressive.DynamicColors.Dark.NoActionBar">
++        <item name="android:colorBackgroundFloating">?attr/colorBackgroundFloating</item>
++        <item name="android:navigationBarColor">?attr/colorSurface</item>
++        <item name="popupMenuBackground">@drawable/popup_menu_background</item>
+         <item name="floatingActionButtonStyle">@style/Widget.DeskClock.FloatingActionButton</item>
+ 
+         <item name="android:timePickerStyle">@style/Widget.TimePicker</item>
+diff --git a/src/com/android/deskclock/BaseActivity.java b/src/com/android/deskclock/BaseActivity.java
+index cf785bd..cdf23b8 100644
+--- a/src/com/android/deskclock/BaseActivity.java
++++ b/src/com/android/deskclock/BaseActivity.java
+@@ -18,10 +18,13 @@ package com.android.deskclock;
+ 
+ import android.graphics.drawable.ColorDrawable;
+ import android.os.Bundle;
++import android.util.TypedValue;
+ import android.view.View;
+ 
+ import androidx.annotation.ColorInt;
+ import androidx.appcompat.app.AppCompatActivity;
++import androidx.core.view.WindowCompat;
++import androidx.core.view.WindowInsetsControllerCompat;
+ 
+ /**
+  * Base activity class that changes the app window's color based on the current hour.
+@@ -41,6 +44,15 @@ public abstract class BaseActivity extends AppCompatActivity {
+                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+ 
++        // Dark status and navigation bar icons on the light theme.
++        final TypedValue isLight = new TypedValue();
++        final boolean light = getTheme().resolveAttribute(android.R.attr.isLightTheme, isLight,
++                true) && isLight.data != 0;
++        final WindowInsetsControllerCompat insetsController =
++                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
++        insetsController.setAppearanceLightStatusBars(light);
++        insetsController.setAppearanceLightNavigationBars(light);
++
+         final @ColorInt int color = ThemeUtils.resolveColor(this, android.R.attr.windowBackground);
+         adjustAppColor(color);
+     }
+diff --git a/src/com/android/deskclock/alarms/dataadapter/AlarmItemViewHolder.java b/src/com/android/deskclock/alarms/dataadapter/AlarmItemViewHolder.java
+index e7a4fc8..8607414 100644
+--- a/src/com/android/deskclock/alarms/dataadapter/AlarmItemViewHolder.java
++++ b/src/com/android/deskclock/alarms/dataadapter/AlarmItemViewHolder.java
+@@ -46,7 +46,7 @@ public abstract class AlarmItemViewHolder extends ItemAdapter.ItemViewHolder<Ala
+         implements ItemAnimator.OnAnimateChangeListener {
+ 
+     public static final float CLOCK_ENABLED_ALPHA = 1f;
+-    public static final float CLOCK_DISABLED_ALPHA = 0.69f;
++    public static final float CLOCK_DISABLED_ALPHA = 1f; // no grey, the switch shows it
+ 
+     public static final float ANIM_STANDARD_DELAY_MULTIPLIER = 1f / 6f;
+     public static final float ANIM_LONG_DURATION_MULTIPLIER = 2f / 3f;
+diff --git a/src/com/android/deskclock/alarms/dataadapter/ExpandedAlarmViewHolder.java b/src/com/android/deskclock/alarms/dataadapter/ExpandedAlarmViewHolder.java
+index a3ae838..992126e 100644
+--- a/src/com/android/deskclock/alarms/dataadapter/ExpandedAlarmViewHolder.java
++++ b/src/com/android/deskclock/alarms/dataadapter/ExpandedAlarmViewHolder.java
+@@ -22,7 +22,6 @@ import android.animation.AnimatorSet;
+ import android.animation.ObjectAnimator;
+ import android.animation.PropertyValuesHolder;
+ import android.content.Context;
+-import android.graphics.Color;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.LayerDrawable;
+ import android.os.Vibrator;
+@@ -194,7 +193,8 @@ public final class ExpandedAlarmViewHolder extends AlarmItemViewHolder {
+                         android.R.attr.windowBackground));
+             } else {
+                 dayButton.setChecked(false);
+-                dayButton.setTextColor(Color.WHITE);
++                dayButton.setTextColor(ThemeUtils.resolveColor(context,
++                        R.attr.colorOnSurface));
+             }
+         }
+     }
+diff --git a/src/com/android/deskclock/stopwatch/StopwatchCircleView.java b/src/com/android/deskclock/stopwatch/StopwatchCircleView.java
+index 0a3e39c..b571c15 100644
+--- a/src/com/android/deskclock/stopwatch/StopwatchCircleView.java
++++ b/src/com/android/deskclock/stopwatch/StopwatchCircleView.java
+@@ -19,7 +19,6 @@ package com.android.deskclock.stopwatch;
+ import android.content.Context;
+ import android.content.res.Resources;
+ import android.graphics.Canvas;
+-import android.graphics.Color;
+ import android.graphics.Paint;
+ import android.graphics.RectF;
+ import android.util.AttributeSet;
+@@ -74,8 +73,8 @@ public final class StopwatchCircleView extends View {
+         mDotRadius = mStrokeSize / 2;
+ 
+         mCompletedColor = ThemeUtils.resolveColor(context, R.attr.colorPrimary);
+-        mCircleColor = ThemeUtils.resolveColor(context, R.attr.colorSurfaceVariant);
+-        mMarkerColor = Color.WHITE;
++        mCircleColor = ThemeUtils.resolveColor(context, R.attr.colorOutline);
++        mMarkerColor = ThemeUtils.resolveColor(context, R.attr.colorOnSurface);
+ 
+         mPaint.setAntiAlias(true);
+         mPaint.setStyle(Paint.Style.STROKE);
+@@ -100,8 +99,9 @@ public final class StopwatchCircleView extends View {
+         final float radius = Math.min(xCenter, yCenter) - mStrokeSize;
+ 
+         // Reset old painting state.
++        // The circle is a thin line, only the completed arc has the full width.
+         mPaint.setColor(mCircleColor);
+-        mPaint.setStrokeWidth(mStrokeSize);
++        mPaint.setStrokeWidth(mScreenDensity);
+ 
+         final List<Lap> laps = getLaps();
+ 
+@@ -135,6 +135,7 @@ public final class StopwatchCircleView extends View {
+ 
+         // Draw an arc to indicate the amount of reference lap completed.
+         mPaint.setColor(mCompletedColor);
++        mPaint.setStrokeWidth(mStrokeSize);
+         canvas.drawArc(mArcRect, 270, redPercent * 360 , false, mPaint);
+ 
+         // Starting on lap 2, a marker can be drawn indicating where the prior lap ended.

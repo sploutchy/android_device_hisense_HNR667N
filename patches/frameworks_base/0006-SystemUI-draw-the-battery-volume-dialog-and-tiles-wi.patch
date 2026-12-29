@@ -1,0 +1,445 @@
+From ff0d769a6f46d4c3ee05eb027ad1cbb4b9c2bae4 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 21:32:21 +0100
+Subject: [PATCH] SystemUI: draw the battery, volume dialog and tiles without
+ grey
+
+For panels that dither greys (e-ink), with config_outlineInactiveQsControls:
+- battery icon: an outline filled up to the level, in the colour of the
+  other status bar icons. The number is inverted on the filled part.
+  Charging and power save keep their symbol but lose their colour, a low
+  battery is no longer red.
+- volume dialog: the empty part of the slider and the ringer buttons that
+  are not selected have the colour of the dialog and an outline.
+- quick settings tiles appear at once while the shade is pulled, instead of
+  fading in.
+
+Modes dialog: use the text colour that belongs to the tile's background,
+the two can be the same otherwise.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ packages/SystemUI/res/values/config.xml       |  8 +-
+ .../qs/composefragment/QSFragmentCompose.kt   |  7 +-
+ .../FromQuickQuickSettingsToQuickSettings.kt  | 11 ++-
+ .../battery/ui/composable/UnifiedBattery.kt   | 84 ++++++++++++++++++-
+ .../policy/ui/dialog/composable/ModeTile.kt   |  2 +-
+ .../ui/binder/VolumeDialogRingerViewBinder.kt | 11 +++
+ .../ui/viewmodel/RingerButtonUiModel.kt       |  6 +-
+ .../ui/VolumeDialogSliderViewBinder.kt        | 14 +++-
+ .../ui/compose/VolumeDialogSliderTrack.kt     | 33 +++++++-
+ 9 files changed, 154 insertions(+), 22 deletions(-)
+
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index 37821b8..4693e4b 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1202,10 +1202,10 @@
+     <bool name="config_holdScreenOnFaceFailBouncer">false</bool>
+     <!-- How much the wallpaper is darkened on the lock screen, in percent. -->
+     <integer name="config_keyguardWallpaperDimPercent">20</integer>
+-    <!-- Draw a thin outline around quick settings tiles that are not filled with the accent
+-         colour, around the empty part of the brightness bar and of the volume panel's sliders,
+-         around notifications, and around the (then unfilled) power menu buttons, for themes where
+-         these have the same colour as the panel behind them. -->
++    <!-- For themes and panels where grey is not visible or is dithered (e-ink): draw a thin outline
++         around quick settings controls that are not active, the empty part of the volume sliders,
++         notifications and power menu buttons, draw the battery icon as an outline in one colour,
++         and show the quick settings tiles without fading. -->
+     <bool name="config_outlineInactiveQsControls">false</bool>
+ 
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt b/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt
+index 84ee87b..33fa6a9 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt
+@@ -78,6 +78,7 @@ import androidx.compose.ui.layout.positionOnScreen
+ import androidx.compose.ui.platform.ComposeView
+ import androidx.compose.ui.platform.LocalConfiguration
+ import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.booleanResource
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.CustomAccessibilityAction
+@@ -333,13 +334,17 @@ constructor(
+             }
+         }
+         val transitionToCookie = remember { mutableMapOf<TransitionState.Transition, Int>() }
++        val instantFade = booleanResource(R.bool.config_outlineInactiveQsControls)
+         val sceneState =
+             rememberMutableSceneTransitionLayoutState(
+                 initialScene = remember { viewModel.expansionState.toIdleSceneKey() },
+                 transitions =
+                     transitions {
+                         from(QuickQuickSettings, QuickSettings) {
+-                            quickQuickSettingsToQuickSettings(viewModel::animateTilesExpansion::get)
++                            quickQuickSettingsToQuickSettings(
++                                viewModel::animateTilesExpansion::get,
++                                instantFade,
++                            )
+                         }
+                         to(SceneKeys.EditMode) {
+                             spec = tween(durationMillis = EDIT_MODE_TIME_MILLIS)
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/composefragment/ui/FromQuickQuickSettingsToQuickSettings.kt b/packages/SystemUI/src/com/android/systemui/qs/composefragment/ui/FromQuickQuickSettingsToQuickSettings.kt
+index ba7aa0e..b342cea 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/composefragment/ui/FromQuickQuickSettingsToQuickSettings.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/composefragment/ui/FromQuickQuickSettingsToQuickSettings.kt
+@@ -21,12 +21,15 @@ import com.android.systemui.qs.composefragment.SceneKeys
+ import com.android.systemui.qs.shared.ui.QuickSettings.Elements
+ 
+ fun TransitionBuilder.quickQuickSettingsToQuickSettings(
+-    animateTilesExpansion: () -> Boolean = { true }
++    animateTilesExpansion: () -> Boolean = { true },
++    // Show and hide at once instead of fading, for panels that dither the grey in between.
++    instantFade: Boolean = false,
+ ) {
++    fun fadeEnd(start: Float) = if (instantFade) start + 0.01f else null
+ 
+-    fractionRange(start = 0.43f) { fade(Elements.QuickSettingsContent) }
++    fractionRange(start = 0.43f, end = fadeEnd(0.43f)) { fade(Elements.QuickSettingsContent) }
+ 
+-    fractionRange(start = 0.9f) { fade(Elements.FooterActions) }
++    fractionRange(start = 0.9f, end = fadeEnd(0.9f)) { fade(Elements.FooterActions) }
+ 
+     anchoredTranslate(Elements.QuickSettingsContent, Elements.GridAnchor)
+ 
+@@ -37,6 +40,6 @@ fun TransitionBuilder.quickQuickSettingsToQuickSettings(
+     // from non first page QS. The QS content ends fading out at 0.43f, so there's a brief
+     // overlap, but because they are really faint, it looks better than complete black without
+     // overlap.
+-    fractionRange(end = 0.5f) { fade(SceneKeys.QqsTileElementMatcher) }
++    fractionRange(start = if (instantFade) 0.49f else null, end = 0.5f) { fade(SceneKeys.QqsTileElementMatcher) }
+     anchoredTranslate(SceneKeys.QqsTileElementMatcher, Elements.GridAnchor)
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt
+index a050bca..81fcab0 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/battery/ui/composable/UnifiedBattery.kt
+@@ -35,10 +35,12 @@ import androidx.compose.ui.graphics.BlendMode
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.CompositingStrategy
+ import androidx.compose.ui.graphics.PathEffect
++import androidx.compose.ui.graphics.drawscope.DrawScope
+ import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.ui.graphics.drawscope.clipRect
+ import androidx.compose.ui.graphics.drawscope.inset
+ import androidx.compose.ui.graphics.drawscope.scale
++import androidx.compose.ui.graphics.drawscope.translate
+ import androidx.compose.ui.graphics.drawscope.withTransform
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.layout.Layout
+@@ -50,6 +52,7 @@ import androidx.compose.ui.layout.Placeable
+ import androidx.compose.ui.layout.layoutId
+ import androidx.compose.ui.layout.onLayoutRectChanged
+ import androidx.compose.ui.platform.LocalLayoutDirection
++import androidx.compose.ui.res.booleanResource
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.drawText
+ import androidx.compose.ui.text.font.FontWeight
+@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.sp
+ import androidx.compose.ui.util.fastFirstOrNull
+ import com.android.systemui.common.ui.compose.load
+ import com.android.systemui.compose.modifiers.sysuiResTag
++import com.android.systemui.res.R
+ import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
+ import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRepository
+ import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
+@@ -430,6 +434,7 @@ fun CircleBatteryBody(
+ ) {
+     val colorError = MaterialTheme.colorScheme.error
+     val textMeasurer = rememberTextMeasurer()
++    val outlined = booleanResource(R.bool.config_outlineInactiveQsControls)
+ 
+     Canvas(modifier = modifier, contentDescription = contentDescription) {
+         val iconStyle = iconStyleProvider()
+@@ -442,12 +447,18 @@ fun CircleBatteryBody(
+         val center = Offset(size.width / 2, size.height / 2)
+ 
+         // Draw thin gray ring first
+-        drawCircle(colors.backgroundOnly, radius, center, style = Stroke(strokeWidth))
++        if (outlined) {
++            drawCircle(colors.attribution, radius, center, style = Stroke(strokeWidth / 4f))
++        } else {
++            drawCircle(colors.backgroundOnly, radius, center, style = Stroke(strokeWidth))
++        }
+ 
+         // Draw colored arc representing charge level
+         if (level != null && level > 0) {
+             drawArc(
+-                if (attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend) {
++                if (outlined) {
++                    colors.attribution
++                } else if (attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend) {
+                     BatteryColors.DarkTheme.Charging.fill
+                 } else if (attr is BatteryGlyph.Plus) {
+                     BatteryColors.DarkTheme.PowerSave.fill
+@@ -536,6 +547,8 @@ fun BatteryBody(
+     modifier: Modifier = Modifier,
+     contentDescription: String = "",
+ ) {
++    val outlined = booleanResource(R.bool.config_outlineInactiveQsControls)
++
+     Canvas(modifier = modifier, contentDescription = contentDescription) {
+         val rtl = layoutDirection == LayoutDirection.Rtl
+ 
+@@ -543,6 +556,15 @@ fun BatteryBody(
+         val colors = colorsProvider()
+         val glyphs = glyphsProvider()
+         val isFull = isFullProvider()
++
++        if (outlined) {
++            val s = pathSpec.scaleTo(size.width, size.height)
++            scale(scale = s, pivot = Offset.Zero) {
++                drawOutlinedBattery(if (isFull) 100 else level, glyphs, colors, rtl)
++            }
++            return@Canvas
++        }
++
+         val frameColor =
+             getBatteryFrameColor(isFull = isFull, hasGlyphs = glyphs.isNotEmpty(), colors = colors)
+ 
+@@ -615,12 +637,15 @@ fun BatteryCap(
+ ) {
+     val pathSpec = BatteryFrame.capPathSpec
+     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
++    val outlined = booleanResource(R.bool.config_outlineInactiveQsControls)
+ 
+     Canvas(modifier = modifier.scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f)) {
+         val colors = colorsProvider()
+         val isFull = isFullProvider()
+         val hasGlyphs = glyphsProvider().isNotEmpty()
+-        val color = getBatteryFrameColor(isFull = isFull, hasGlyphs = hasGlyphs, colors = colors)
++        val color =
++            if (outlined) colors.attribution
++            else getBatteryFrameColor(isFull = isFull, hasGlyphs = hasGlyphs, colors = colors)
+ 
+         val s = pathSpec.scaleTo(size.width, size.height)
+         scale(s, pivot = Offset.Zero) { drawPath(pathSpec.path, color = color) }
+@@ -650,6 +675,59 @@ fun BatteryAttribution(
+     }
+ }
+ 
++/**
++ * Draws the battery in the colour of the other status bar icons only: an outline, filled up to the
++ * level. The glyphs are inverted where they are on the filled part. The charging and power save
++ * states still have their attribution, but no colour of their own.
++ */
++private fun DrawScope.drawOutlinedBattery(
++    level: Int?,
++    glyphs: List<BatteryGlyph>,
++    colors: BatteryColors,
++    rtl: Boolean,
++) {
++    val color = colors.attribution
++    val inverse = if (color == Color.Black) Color.White else Color.Black
++    val width = BatteryFrame.innerWidth
++    val height = BatteryFrame.innerHeight
++    val filled = if (level != null && level > 0) minOf(level.scaledLevel(), width) else 0f
++    val fillStart = if (rtl) width - filled else 0f
++
++    clipRect(left = fillStart, top = 0f, right = fillStart + filled, bottom = height) {
++        drawRoundRect(
++            color = color,
++            topLeft = Offset.Zero,
++            size = Size(width, height),
++            cornerRadius = CornerRadius(BatteryFrame.cornerRadius),
++        )
++    }
++    drawRoundRect(
++        color = color,
++        topLeft = Offset(OUTLINE_WIDTH / 2, OUTLINE_WIDTH / 2),
++        size = Size(width - OUTLINE_WIDTH, height - OUTLINE_WIDTH),
++        cornerRadius = CornerRadius(BatteryFrame.cornerRadius - OUTLINE_WIDTH / 2),
++        style = Stroke(OUTLINE_WIDTH),
++    )
++
++    if (glyphs.isEmpty()) return
++    val glyphsWidth =
++        glyphs.map { it.width }.sum() + INTER_GLYPH_PADDING_PX * (glyphs.size - 1)
++    fun DrawScope.drawGlyphs(glyphColor: Color) {
++        var x = (width - glyphsWidth) / 2f
++        for (glyph in glyphs) {
++            translate(x, (height - glyph.height) / 2f) { drawPath(glyph.path, glyphColor) }
++            x += glyph.width + INTER_GLYPH_PADDING_PX
++        }
++    }
++    drawGlyphs(color)
++    clipRect(left = fillStart, top = 0f, right = fillStart + filled, bottom = height) {
++        drawGlyphs(inverse)
++    }
++}
++
++/** Width of the outline of [drawOutlinedBattery], in the units of [BatteryFrame] */
++private const val OUTLINE_WIDTH = 1f
++
+ /** Determines the correct color for the battery frame (body and cap) based on its state. */
+ private fun getBatteryFrameColor(
+     isFull: Boolean,
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/ui/dialog/composable/ModeTile.kt b/packages/SystemUI/src/com/android/systemui/statusbar/policy/ui/dialog/composable/ModeTile.kt
+index 7af2b41..3db9c17 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/ui/dialog/composable/ModeTile.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/ui/dialog/composable/ModeTile.kt
+@@ -75,7 +75,7 @@ fun ModeTile(
+             when {
+                 viewModel.enabled -> MaterialTheme.colorScheme.onPrimary
+                 type == ModeTileType.DEFAULT -> MaterialTheme.colorScheme.onSurfaceVariant
+-                else -> MaterialTheme.colorScheme.onSurface
++                else -> MaterialTheme.colorScheme.onPrimaryContainer
+             }
+         )
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt
+index 4fe7e44..76fef7a 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/binder/VolumeDialogRingerViewBinder.kt
+@@ -48,6 +48,7 @@ import com.android.systemui.volume.dialog.ui.binder.ViewBinder
+ import com.android.systemui.volume.dialog.ui.utils.suspendAnimate
+ import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
+ import javax.inject.Inject
++import kotlin.math.roundToInt
+ import kotlin.properties.Delegates
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -358,6 +359,16 @@ constructor(
+             setBackgroundResource(R.drawable.volume_ringer_item_bg)
+             setColorFilter(context.getColor(internalR.color.materialColorOnSurface))
+             background = background.mutate()
++            if (context.resources.getBoolean(R.bool.config_outlineInactiveQsControls)) {
++                backgroundShape().setColor(
++                    context.getColor(internalR.color.materialColorSurface)
++                )
++                // It stays when the button is selected, on a background of the same colour.
++                backgroundShape().setStroke(
++                    context.resources.displayMetrics.density.roundToInt(),
++                    context.getColor(internalR.color.materialColorOnSurface),
++                )
++            }
+         }
+         setOnClickListener {
+             viewModel.onRingerButtonClicked(buttonViewModel.ringerMode, isSelected)
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt
+index 832f1c3..1c39a3d 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/ringer/ui/viewmodel/RingerButtonUiModel.kt
+@@ -33,7 +33,11 @@ data class RingerButtonUiModel(
+             return RingerButtonUiModel(
+                 tintColor = context.getColor(internalR.color.materialColorOnSurface),
+                 backgroundColor = context.getColor(
+-                    internalR.color.materialColorSurfaceContainerHighest),
++                    if (context.resources.getBoolean(R.bool.config_outlineInactiveQsControls)) {
++                        internalR.color.materialColorSurface
++                    } else {
++                        internalR.color.materialColorSurfaceContainerHighest
++                    }),
+                 cornerRadius = context.resources.getDimensionPixelSize(
+                     R.dimen.volume_dialog_background_square_corner_radius),
+             )
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
+index 82fabca..d9c807d 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
+@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.input.pointer.pointerInput
+ import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.res.booleanResource
+ import androidx.compose.ui.unit.DpSize
+ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -90,12 +91,16 @@ private fun VolumeDialogSlider(
+     isVolumeDialogVertical: Boolean,
+     modifier: Modifier = Modifier,
+ ) {
++    val outlineInactiveTrack = booleanResource(R.bool.config_outlineInactiveQsControls)
++    val inactiveColor =
++        if (outlineInactiveTrack) MaterialTheme.colorScheme.surface
++        else MaterialTheme.colorScheme.surfaceContainerHighest
+     val colors =
+         SliderDefaults.colors(
+-            activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+-            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+-            disabledActiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+-            disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
++            activeTickColor = inactiveColor,
++            inactiveTrackColor = inactiveColor,
++            disabledActiveTickColor = inactiveColor,
++            disabledInactiveTrackColor = inactiveColor,
+         )
+     val collectedSliderStateModel by viewModel.state.collectAsStateWithLifecycle(null)
+     val sliderStateModel = collectedSliderStateModel ?: return
+@@ -147,6 +152,7 @@ private fun VolumeDialogSlider(
+                 colors = colors,
+                 isEnabled = !sliderStateModel.isDisabled,
+                 isVertical = isVolumeDialogVertical,
++                outlineInactiveTrack = outlineInactiveTrack,
+                 activeTrackEndIcon = { iconsState ->
+                     SliderIcon(
+                         icon = {
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
+index 1bba02e..6d94ec7 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/compose/VolumeDialogSliderTrack.kt
+@@ -103,9 +103,10 @@ fun SliderTrack(
+                             }
+                         )
+                         .then(
+-                            if (outlineInactiveTrack && !isVertical) {
++                            if (outlineInactiveTrack) {
+                                 Modifier.inactiveTrackOutline(
+                                     sliderState,
++                                    isVertical,
+                                     if (isEnabled) colors.inactiveTickColor
+                                     else colors.disabledInactiveTickColor,
+                                     thumbTrackGapSize,
+@@ -152,10 +153,14 @@ fun SliderTrack(
+     )
+ }
+ 
+-/** Outline of the inactive part of a horizontal track, with the same corners as the track itself. */
++/**
++ * Outline of the inactive part of the track, with the same corners as the track itself. A vertical
++ * track fills from the bottom, so its inactive part is at the top.
++ */
+ @OptIn(ExperimentalMaterial3Api::class)
+ private fun Modifier.inactiveTrackOutline(
+     sliderState: SliderState,
++    isVertical: Boolean,
+     color: Color,
+     gapSize: Dp,
+     cornerSize: Dp,
+@@ -163,10 +168,30 @@ private fun Modifier.inactiveTrackOutline(
+ ): Modifier = drawWithContent {
+     drawContent()
+     val stroke = 1.dp.toPx()
+-    val start = size.width * sliderState.coercedValueAsFraction + gapSize.toPx()
+-    if (size.width - start <= 2 * stroke) return@drawWithContent
++    val length = if (isVertical) size.height else size.width
++    val start = length * sliderState.coercedValueAsFraction + gapSize.toPx()
++    if (length - start <= 2 * stroke) return@drawWithContent
+     val inner = CornerRadius(insideCornerSize.toPx())
+     val outer = CornerRadius(cornerSize.toPx())
++    if (isVertical) {
++        val outline =
++            Path().apply {
++                addRoundRect(
++                    RoundRect(
++                        left = stroke / 2,
++                        top = stroke / 2,
++                        right = size.width - stroke / 2,
++                        bottom = length - start - stroke / 2,
++                        topLeftCornerRadius = outer,
++                        topRightCornerRadius = outer,
++                        bottomRightCornerRadius = inner,
++                        bottomLeftCornerRadius = inner,
++                    )
++                )
++            }
++        drawPath(outline, color, style = Stroke(stroke))
++        return@drawWithContent
++    }
+     val outline =
+         Path().apply {
+             addRoundRect(
+-- 
+2.53.0
+

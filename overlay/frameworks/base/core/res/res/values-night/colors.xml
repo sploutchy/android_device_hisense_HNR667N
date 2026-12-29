@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notifications and quick settings tiles that are off. AOSP uses a translucent near-black,
+         which is dithered on the e-ink panel; use the plain surface colour of the chosen style
+         (black with the E-ink colours). -->
+    <color name="surface_effect_1">@android:color/system_surface_container_low_dark</color>
+</resources>

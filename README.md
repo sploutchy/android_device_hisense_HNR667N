@@ -66,6 +66,8 @@ Grouped like the [LineageOS device support requirements](https://github.com/Line
 | Feature | Status |
 |---|---|
 | E-ink refresh modes (Clear/Balanced/Smooth/Speed), per-app modes, edge enhancement, full refresh | ✅ Works |
+| "E-ink" colour style: black and white without greys, thin outlines (default on a fresh setup; otherwise in Wallpaper & style) | ✅ Works in the light theme; 🧪 the dark theme and some dialogs need more testing |
+| Faster locking and face unlock, front light on at the button press | ✅ Works; 🧪 behaviour with the phone at your ear in calls needs more testing |
 | E-ink lock screen (replaces always-on display): clock, notifications, battery, next alarm, your picture, night pause | ✅ Works (notifications follow Android's lock-screen privacy settings) |
 | Now playing on the lock screen (title and artist) | ✅ Works (needs "media on lock screen" and lock screen notifications switched on in Android's settings) |
 | Lock screen: day summary, clock updates every 5 or 10 minutes, fade or nothing behind the clock on a picture | 🧪 Needs more testing |

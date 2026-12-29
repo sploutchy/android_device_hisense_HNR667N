@@ -44,6 +44,9 @@
  *   hisense_light_night_start / _end  minutes after midnight (default 1260 = 21:00, 420 = 07:00)
  *   hisense_light_lux_off   0 | lux            front light off while
  *                                              the room is brighter than this (default 0 = never)
+ *   hisense_light_early     0 | 1              light on at the wake-up already, not only when
+ *                                              the display is on (default 1; adb only)
+ *   More speed switches (hisense_lock_early, ...): see LockScreen.
  *
  * The settings are the owner's (user 0), device-wide; only their changes are observed.
  */
@@ -62,6 +65,16 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.biometrics.AuthenticationStateListener;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricSourceType;
+import android.hardware.biometrics.events.AuthenticationAcquiredInfo;
+import android.hardware.biometrics.events.AuthenticationErrorInfo;
+import android.hardware.biometrics.events.AuthenticationFailedInfo;
+import android.hardware.biometrics.events.AuthenticationHelpInfo;
+import android.hardware.biometrics.events.AuthenticationStartedInfo;
+import android.hardware.biometrics.events.AuthenticationStoppedInfo;
+import android.hardware.biometrics.events.AuthenticationSucceededInfo;
 import android.hardware.camera2.CameraManager;
 import android.hardware.display.DisplayManager;
 import android.media.AudioAttributes;
@@ -71,6 +84,8 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
 import android.os.Parcel;
 import android.os.RemoteException;
 import android.os.ServiceManager;
@@ -80,7 +95,9 @@ import android.provider.Settings;
 import android.util.Slog;
 import android.view.Display;
 
+import com.android.server.LocalServices;
 import com.android.server.SystemService;
+import com.android.server.wm.ActivityTaskManagerInternal;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -120,6 +137,9 @@ public final class EinkService extends SystemService {
     private static final String KEY_NIGHT_START = "hisense_light_night_start";
     private static final String KEY_NIGHT_END = "hisense_light_night_end";
     private static final String KEY_LUX_OFF = "hisense_light_lux_off";
+    private static final String KEY_LIGHT_EARLY = "hisense_light_early";
+    /** Early light: off again if the display is not on by then (it normally needs < 2 s). */
+    private static final long EARLY_LIGHT_MAX_MS = 3000;
     private static final int NIGHT_WARMTH_DEFAULT = 30;
     private static final int NIGHT_START_DEFAULT = 21 * 60;
     private static final int NIGHT_END_DEFAULT = 7 * 60;
@@ -128,6 +148,14 @@ public final class EinkService extends SystemService {
     /** The light goes back on below this share of the lux threshold (no flicker at the edge). */
     private static final float LUX_ON_RATIO = 0.7f;
     private static final long LUX_DEBOUNCE_MS = 2000;
+    /**
+     * After a wake-up the last session's result counts until the first reading, if it is not older
+     * than this. Rooms seldom change in that time, and a wrong guess lasts only until that reading.
+     * Older: the light waits for the reading.
+     */
+    private static final long LUX_RECENT_MS = 10 * 60 * 1000;
+    /** No reading at all by then: do not keep the light off because of the last result. */
+    private static final long LUX_FIRST_MAX_MS = 1000;
     /** Stock EpdManagerService: 0.1 of the full light while a call rings with the light off. */
     private static final float CALL_LIGHT_BRIGHTNESS = 0.1f;
     private static final String BACK_LCD_STATE = "/sys/lt7911c/lt7911c_back_lcd_states";
@@ -170,6 +198,8 @@ public final class EinkService extends SystemService {
     private volatile boolean mLightOff;
     private volatile boolean mColourActive;
     private boolean mInCall; // service thread
+    private boolean mEarlyLight; // service thread: awake, the display is still held off
+    private float mLastBrightness; // service thread: last one shown (> 0)
 
     // Auto Smooth (service thread): cameras in use, a video playing.
     private final Set<String> mCamerasInUse = new HashSet<>();
@@ -183,6 +213,9 @@ public final class EinkService extends SystemService {
     private boolean mTooBright;
     private boolean mLuxPending; // the pending debounce switches mTooBright
     private boolean mLuxFirst; // first reading since the screen came on: apply at once
+    private boolean mLuxGuess; // there is a result: a reading, or a recent one from last time
+    private boolean mLastTooBright; // when the sensor was last switched off
+    private long mLastLuxTime = -LUX_RECENT_MS; // elapsedRealtime of that
 
     private static volatile EinkService sInstance;
 
@@ -203,7 +236,7 @@ public final class EinkService extends SystemService {
     @Override
     public void onStart() {
         mThread.start();
-        mHandler = new Handler(mThread.getLooper());
+        mHandler = new SafeHandler(mThread.getLooper());
         sInstance = this;
     }
 
@@ -216,8 +249,9 @@ public final class EinkService extends SystemService {
             });
         } else if (phase == PHASE_THIRD_PARTY_APPS_CAN_START) {
             mHandler.post(this::startFrontLight);
-            mLockScreen = new LockScreen(getContext(), mHandler);
+            mLockScreen = new LockScreen(getContext(), mHandler, () -> mColourActive);
             mHandler.post(mLockScreen::start);
+            registerAwakeObserver();
             registerSettingsObservers();
             registerTaskListener();
         } else if (phase == PHASE_BOOT_COMPLETED) {
@@ -227,6 +261,88 @@ public final class EinkService extends SystemService {
                 applyFirstBootDefaults();
                 applyUwbDefaultOff();
             });
+        }
+    }
+
+    /**
+     * The service thread. An exception that nobody catches here would end system_server, at worst
+     * at every start (boot loop): log it and go on with the next message.
+     */
+    private static final class SafeHandler extends Handler {
+        SafeHandler(Looper looper) {
+            super(looper);
+        }
+
+        @Override
+        public void dispatchMessage(Message msg) {
+            try {
+                super.dispatchMessage(msg);
+            } catch (RuntimeException | LinkageError e) {
+                Slog.e(TAG, "error on the e-ink service thread", e);
+            }
+        }
+    }
+
+    // ---- going to sleep, waking up ----------------------------------------------
+
+    private void registerAwakeObserver() {
+        ActivityTaskManagerInternal atm =
+                LocalServices.getService(ActivityTaskManagerInternal.class);
+        if (atm == null) {
+            Slog.w(TAG, "no wake-up signal, lock image and light follow the display");
+            return;
+        }
+        // Override every method, also the ones not needed: the interface has empty defaults in the
+        // source, but the shrunk services.jar has none for onKeyguardStateChanged. Without it here
+        // system_server crashes at every start (tools/check-image-linkage.py finds such gaps).
+        atm.registerScreenObserver(new ActivityTaskManagerInternal.ScreenObserver() {
+            @Override
+            public void onAwakeStateChanged(boolean isAwake) {
+                mHandler.post(() -> {
+                    updateEarlyLight(isAwake);
+                    mLockScreen.onAwakeChanged(isAwake);
+                });
+            }
+
+            @Override
+            public void onKeyguardStateChanged(boolean isShowing) {}
+
+            @Override
+            public void onKeyguardGoingAway() {
+                mHandler.post(mLockScreen::onKeyguardGoingAway);
+            }
+        });
+        // Not FaceManager.registerBiometricStateListener(): FaceProvider does not report
+        // authentication there. This is the signal SystemUI uses (BiometricStatusRepository).
+        BiometricManager biometrics = getContext().getSystemService(BiometricManager.class);
+        if (biometrics == null) {
+            Slog.w(TAG, "face state unavailable: no BiometricManager");
+            return;
+        }
+        try {
+            biometrics.registerAuthenticationStateListener(new AuthenticationStateListener.Stub() {
+                @Override
+                public void onAuthenticationStarted(AuthenticationStartedInfo info) {
+                    if (info.getBiometricSourceType() == BiometricSourceType.FACE) {
+                        mLockScreen.onFaceRunning(true);
+                    }
+                }
+
+                @Override
+                public void onAuthenticationStopped(AuthenticationStoppedInfo info) {
+                    if (info.getBiometricSourceType() == BiometricSourceType.FACE) {
+                        mLockScreen.onFaceRunning(false);
+                    }
+                }
+
+                @Override public void onAuthenticationAcquired(AuthenticationAcquiredInfo info) {}
+                @Override public void onAuthenticationError(AuthenticationErrorInfo info) {}
+                @Override public void onAuthenticationFailed(AuthenticationFailedInfo info) {}
+                @Override public void onAuthenticationHelp(AuthenticationHelpInfo info) {}
+                @Override public void onAuthenticationSucceeded(AuthenticationSucceededInfo info) {}
+            });
+        } catch (RuntimeException | LinkageError e) {
+            Slog.w(TAG, "face state unavailable: " + e.getMessage());
         }
     }
 
@@ -785,13 +901,22 @@ public final class EinkService extends SystemService {
         boolean want = screenOn && setting(KEY_LUX_OFF, 0) > 0;
         if (want == mLuxListening) return;
         mLuxListening = want;
+        long now = android.os.SystemClock.elapsedRealtime();
         if (want) {
             mLuxFirst = true;
+            mLuxGuess = now - mLastLuxTime < LUX_RECENT_MS;
+            mTooBright = mLuxGuess && mLastTooBright;
+            mHandler.postDelayed(mLuxMissing, LUX_FIRST_MAX_MS);
             mSensorManager.registerListener(mLuxListener, mLightSensor,
                     SensorManager.SENSOR_DELAY_NORMAL, mHandler);
         } else {
             mSensorManager.unregisterListener(mLuxListener);
             mHandler.removeCallbacks(mLuxSwitch);
+            mHandler.removeCallbacks(mLuxMissing);
+            if (!mLuxFirst) {
+                mLastTooBright = mLuxPending != mTooBright; // pending: the last reading differs
+                mLastLuxTime = now;
+            }
             mLuxPending = false;
             mTooBright = false;
         }
@@ -805,8 +930,10 @@ public final class EinkService extends SystemService {
             boolean bright = mTooBright ? lux > threshold * LUX_ON_RATIO : lux > threshold;
             if (mLuxFirst) {
                 mLuxFirst = false;
-                if (bright != mTooBright) {
+                mHandler.removeCallbacks(mLuxMissing);
+                if (bright != mTooBright || !mLuxGuess) {
                     mTooBright = bright;
+                    mLuxGuess = true;
                     updateFrontLight();
                 }
                 return;
@@ -825,6 +952,13 @@ public final class EinkService extends SystemService {
         @Override
         public void onAccuracyChanged(Sensor sensor, int accuracy) {
         }
+    };
+
+    private final Runnable mLuxMissing = () -> {
+        Slog.w(TAG, "no light sensor reading");
+        mTooBright = false;
+        mLuxGuess = true;
+        updateFrontLight();
     };
 
     private final Runnable mLuxSwitch = () -> {
@@ -898,16 +1032,68 @@ public final class EinkService extends SystemService {
         updateCallState();
     }
 
-    private void updateCallState() {
-        boolean inCall = false;
+    /**
+     * During a biometric unlock the display is held off (the panel keeps the lock image) and the
+     * light would only come with the unlocked screen. Light the image from the wake-up on, with
+     * the brightness the display will have. Only between a wake-up and display on: in a call the
+     * proximity sensor turns the display off without the device going to sleep. "Off in
+     * bright rooms": the sensor starts at the wake-up; until its first reading the last result
+     * counts if it is recent, else the light waits.
+     */
+    private void updateEarlyLight(boolean awake) {
+        mHandler.removeCallbacks(mEarlyLightEnd);
+        if (!awake) {
+            mEarlyLightEnd.run();
+            return;
+        }
+        if (mDisplayManager == null) return;
+        Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
+        String why = null;
+        if (setting(KEY_LIGHT_EARLY, 1) == 0) {
+            why = "switched off";
+        } else if (mLightOff) {
+            why = "the light is off";
+        } else if (mColourActive) {
+            why = "colour screen";
+        } else if (display == null || display.getState() != Display.STATE_OFF) {
+            why = "display is on";
+        } else if (mInCall || isInCall()) {
+            why = "call";
+        }
+        if (why != null) {
+            // A speed-up that does nothing must be visible in the log.
+            Slog.d(TAG, "early light skipped: " + why);
+            return;
+        }
+        mEarlyLight = true;
+        mHandler.postDelayed(mEarlyLightEnd, EARLY_LIGHT_MAX_MS);
+        updateFrontLight();
+        if (mEarlyLight && mLuxListening && (mTooBright || !mLuxGuess)) {
+            Slog.d(TAG, "early light waits for the light sensor: "
+                    + (mLuxGuess ? "room was bright" : "no recent reading"));
+        }
+    }
+
+    private final Runnable mEarlyLightEnd = () -> {
+        if (!mEarlyLight) return;
+        mEarlyLight = false;
+        updateFrontLight();
+    };
+
+    private boolean isInCall() {
         android.telecom.TelecomManager telecom =
                 getContext().getSystemService(android.telecom.TelecomManager.class);
         try {
             // Ringing, dialling, active or on hold, any SIM or app.
-            inCall = telecom != null && telecom.isInCall();
+            return telecom != null && telecom.isInCall();
         } catch (SecurityException e) {
             Slog.w(TAG, "call state unavailable: " + e.getMessage());
+            return false;
         }
+    }
+
+    private void updateCallState() {
+        boolean inCall = isInCall();
         if (inCall != mInCall) {
             mInCall = inCall;
             Slog.i(TAG, "call " + (inCall ? "started" : "ended"));
@@ -921,13 +1107,26 @@ public final class EinkService extends SystemService {
         // Only light the panel while the device is interactive (not while going to sleep).
         android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
         boolean interactive = pm == null || pm.isInteractive();
-        boolean on = display != null && display.getState() == Display.STATE_ON && interactive;
+        boolean displayOn = display != null && display.getState() == Display.STATE_ON
+                && interactive;
+        if (mEarlyLight && (displayOn || !interactive || mColourActive)) {
+            mEarlyLight = false;
+            mHandler.removeCallbacks(mEarlyLightEnd);
+        }
+        boolean on = displayOn || mEarlyLight;
+        // The brightness setting, also while the display is off.
         float brightness = mDisplayManager.getBrightness(Display.DEFAULT_DISPLAY);
+        if (displayOn && brightness > 0f) {
+            mLastBrightness = brightness;
+        } else if (mEarlyLight && !(brightness > 0f)) {
+            brightness = mLastBrightness;
+        }
         boolean callLight = mLightOff && mInCall && Settings.System.getIntForUser(
                 getContext().getContentResolver(), KEY_CALL_LIGHT, 1, UserHandle.USER_SYSTEM) != 0;
         if (callLight) brightness = CALL_LIGHT_BRIGHTNESS;
         updateLuxListener(on);
-        boolean luxOff = mTooBright && mLuxListening && !callLight;
+        boolean luxOff = mLuxListening && !callLight
+                && (mTooBright || (mEarlyLight && !mLuxGuess));
         if (!on || (mLightOff && !callLight) || luxOff || mColourActive
                 || Float.isNaN(brightness) || brightness < 0f) {
             brightness = 0f;
@@ -951,7 +1150,8 @@ public final class EinkService extends SystemService {
             mLastWarm = warm;
             mLastCold = cold;
         }
-        Slog.d(TAG, "front light on=" + on + " brightness=" + brightness
+        Slog.d(TAG, "front light on=" + on + (mEarlyLight ? " (early)" : "")
+                + " brightness=" + brightness
                 + " level=" + (index + 1) + " warm=" + warm + " cold=" + cold);
     }
 

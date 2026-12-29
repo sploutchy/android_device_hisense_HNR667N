@@ -5,9 +5,17 @@
          off - the panel keeps the lock image - until a fingerprint unlock has removed the
          keyguard, or while face unlock searches. Needs patches/frameworks_base/0001-*. -->
     <bool name="config_holdScreenOnForFaceAuth">true</bool>
-    <!-- Face unlock gets up to 2 s; config_keyguardDrawnTimeout is raised to 2500 for it. -->
+    <!-- Face unlock gets up to 2 s (recognised after 0.9 to 1.4 s on 2026-12-25/26), then the PIN
+         entry shows and the search ends. Must stay below config_keyguardDrawnTimeout (2500,
+         framework overlay). -->
     <integer name="config_holdScreenOnFaceMaxMs">2000</integer>
     <!-- Face not recognised during that hold: go straight to the PIN/pattern/password entry
          instead of the lock screen (one fewer e-ink refresh and swipe). -->
     <bool name="config_holdScreenOnFaceFailBouncer">true</bool>
+    <!-- E-ink: tiles that are off are as white (dark theme: black) as the panel behind them.
+         Needs patches/frameworks_base/0004-* and 0006-*. -->
+    <bool name="config_outlineInactiveQsControls">true</bool>
+    <!-- Light theme: no darkening of the lock screen wallpaper, white would become a dithered
+         grey. The dark theme keeps AOSP's 20 (values-night). Same patch. -->
+    <integer name="config_keyguardWallpaperDimPercent">0</integer>
 </resources>

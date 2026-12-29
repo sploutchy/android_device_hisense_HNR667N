@@ -1,0 +1,174 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sploutchy <1473439+sploutchy@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 09:37:48 +0000
+Subject: [PATCH] monet: add an e-ink scheme
+
+Greys are dithered on an e-ink panel. SchemeEink is the monochrome
+scheme at the highest contrast with white surfaces and black accents (dark
+theme: the other way round).
+It is selected by the MONOCHROMATIC style with the seed colour #010101,
+so no new ThemeStyle and no frameworks/base change is needed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: Ibc417f06a37ba58478c70888badd44b28ca5159b
+---
+ .../com/android/systemui/monet/ColorScheme.java    |   4 +-
+ .../com/android/systemui/monet/DynamicColors.java  |   8 +-
+ .../src/com/android/systemui/monet/SchemeEink.java | 107 +++++++++++++++++++++
+ 3 files changed, 116 insertions(+), 3 deletions(-)
+ create mode 100644 monet/src/com/android/systemui/monet/SchemeEink.java
+
+diff --git a/monet/src/com/android/systemui/monet/ColorScheme.java b/monet/src/com/android/systemui/monet/ColorScheme.java
+index 551018a..d9cb3f7 100644
+--- a/monet/src/com/android/systemui/monet/ColorScheme.java
++++ b/monet/src/com/android/systemui/monet/ColorScheme.java
+@@ -90,7 +90,9 @@ public class ColorScheme {
+             case ThemeStyle.RAINBOW -> new SchemeRainbow(seedHct, isDark, contrastLevel);
+             case ThemeStyle.FRUIT_SALAD -> new SchemeFruitSalad(seedHct, isDark, contrastLevel);
+             case ThemeStyle.CONTENT -> new SchemeContent(seedHct, isDark, contrastLevel);
+-            case ThemeStyle.MONOCHROMATIC -> new SchemeMonochrome(seedHct, isDark, contrastLevel);
++            case ThemeStyle.MONOCHROMATIC -> (seed | 0xFF000000) == SchemeEink.SEED
++                    ? new SchemeEink(seedHct, isDark)
++                    : new SchemeMonochrome(seedHct, isDark, contrastLevel);
+             // SystemUI Schemes
+             case ThemeStyle.CLOCK -> new SchemeClock(seedHct, isDark, contrastLevel);
+             case ThemeStyle.CLOCK_VIBRANT -> new SchemeClockVibrant(seedHct, isDark, contrastLevel);
+diff --git a/monet/src/com/android/systemui/monet/DynamicColors.java b/monet/src/com/android/systemui/monet/DynamicColors.java
+index a65d89b..8b7351d 100644
+--- a/monet/src/com/android/systemui/monet/DynamicColors.java
++++ b/monet/src/com/android/systemui/monet/DynamicColors.java
+@@ -108,7 +108,7 @@ public class DynamicColors {
+         List<Pair<String, DynamicColor>> list = new ArrayList<>();
+ 
+         for (Supplier<DynamicColor> supplier : allColors) {
+-            DynamicColor dynamicColor = supplier.get();
++            DynamicColor dynamicColor = SchemeEink.adjust(supplier.get());
+             String name = dynamicColor.name;
+ 
+             // Fix tokens containing `palette_key_color` for SysUI requirements:
+@@ -140,7 +140,11 @@ public class DynamicColors {
+                         DynamicColor token = new DynamicColor(
+                                 /* name= */ tokenName,
+                                 /* palette= */ paletteExtractor,
+-                                /* tone= */ (s) -> (double) ((1000.0f - shade) / 10f),
++                                /* tone= */ (s) -> {
++                                    double tone = (1000.0f - shade) / 10f;
++                                    return paletteName.startsWith("neutral")
++                                            ? SchemeEink.neutralTone(s, shade, tone) : tone;
++                                },
+                                 /* isBackground= */ true,
+                                 /* background= */ null,
+                                 /* secondBackground= */ null,
+diff --git a/monet/src/com/android/systemui/monet/SchemeEink.java b/monet/src/com/android/systemui/monet/SchemeEink.java
+new file mode 100644
+index 0000000..75e28f2
+--- /dev/null
++++ b/monet/src/com/android/systemui/monet/SchemeEink.java
+@@ -0,0 +1,107 @@
++/*
++ * Copyright (C) 2024 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.monet;
++
++import com.google.ux.material.libmonet.dynamiccolor.DynamicColor;
++import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme;
++import com.google.ux.material.libmonet.hct.Hct;
++import com.google.ux.material.libmonet.scheme.SchemeMonochrome;
++
++/**
++ * Monochrome scheme for e-ink panels: highest contrast, and plain white (light theme) or black
++ * (dark theme) surfaces, because light greys are dithered on such a panel.
++ *
++ * It has no ThemeStyle of its own. It is MONOCHROMATIC with {@link #SEED} as the seed colour, so a
++ * build without this class reads the stored setting as the normal monochrome style.
++ */
++public class SchemeEink extends SchemeMonochrome {
++    /** Seed colour that selects this scheme, see "eink" in ThemePicker's ThemesStub. */
++    public static final int SEED = 0xFF010101;
++
++    private static final double MAX_CONTRAST = 1.0;
++
++    public SchemeEink(Hct sourceColorHct, boolean isDark) {
++        super(sourceColorHct, isDark, MAX_CONTRAST);
++    }
++
++    /**
++     * Tone for a shade of the neutral palettes. Older themes use the lightest and darkest shades
++     * directly as backgrounds.
++     */
++    static double neutralTone(DynamicScheme scheme, int shade, double tone) {
++        if (!(scheme instanceof SchemeEink)) return tone;
++        return shade <= 50 ? 100.0 : shade >= 900 ? 0.0 : tone;
++    }
++
++    /** Returns the colour with its tone replaced where an e-ink scheme needs another one. */
++    static DynamicColor adjust(DynamicColor color) {
++        final Double light;
++        final Double dark;
++        switch (color.name) {
++            case "background", "surface", "surface_bright", "surface_dim",
++                    "surface_container_lowest", "surface_container_low", "surface_container" -> {
++                light = 100.0;
++                dark = 0.0;
++            }
++            // Dialogs: white, but not black in the dark theme, where they need an edge.
++            case "surface_container_high" -> {
++                light = 100.0;
++                dark = 25.0;
++            }
++            // Still grey: fields, switch tracks and inactive controls need a visible shape.
++            case "surface_container_highest", "surface_variant" -> {
++                light = 85.0;
++                dark = 25.0;
++            }
++            // Accents, their containers, secondary text and outlines: plain black (light theme) or
++            // white (dark theme), because the dark and light greys of the default are dithered too.
++            case "primary", "secondary", "tertiary", "surface_tint", "outline",
++                    "on_surface_variant", "control_normal", "control_activated",
++                    "primary_container", "secondary_container", "tertiary_container",
++                    "primary_fixed", "secondary_fixed", "tertiary_fixed",
++                    "primary_fixed_dim", "secondary_fixed_dim", "tertiary_fixed_dim" -> {
++                light = 0.0;
++                dark = 100.0;
++            }
++            case "on_primary", "on_secondary", "on_tertiary",
++                    "on_primary_container", "on_secondary_container", "on_tertiary_container",
++                    "on_primary_fixed", "on_secondary_fixed", "on_tertiary_fixed",
++                    "on_primary_fixed_variant", "on_secondary_fixed_variant",
++                    "on_tertiary_fixed_variant" -> {
++                light = 100.0;
++                dark = 0.0;
++            }
++            // Black text on the light active tile in both themes.
++            case "on_shade_active" -> {
++                light = 0.0;
++                dark = 0.0;
++            }
++            default -> {
++                return color;
++            }
++        }
++        return new DynamicColor(
++                color.name,
++                color.palette,
++                (s) -> s instanceof SchemeEink ? (s.isDark ? dark : light) : color.getTone(s),
++                color.isBackground,
++                /* background= */ null,
++                /* secondBackground= */ null,
++                /* contrastCurve= */ null,
++                /* toneDeltaPair= */ null);
++    }
++}

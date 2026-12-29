@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Background behind quick settings and the PIN entry when blur is off. AOSP uses a mid tone
+         of the accent palette, which is dithered grey on the e-ink panel; follow the surface
+         colour of the chosen style instead (white with the E-ink colours). -->
+    <color name="shade_panel_fallback">@android:color/system_surface_container_light</color>
+    <color name="bouncer_fallback_bg">@android:color/system_surface_container_light</color>
+    <!-- Notification settings and buttons: AOSP uses fixed medium greys. Follow the text colour of
+         the chosen style (black with the E-ink colours). -->
+    <color name="notification_gear_color">@android:color/system_on_surface_light</color>
+    <color name="notification_guts_sub_text_color">@android:color/system_on_surface_light</color>
+    <color name="notification_guts_header_text_color">@android:color/system_on_surface_light</color>
+    <color name="notification_guts_priority_button_content_color">@android:color/system_on_surface_light</color>
+    <color name="notification_section_clear_all_btn_color">@android:color/system_on_surface_light</color>
+</resources>
